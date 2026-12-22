@@ -112,6 +112,11 @@
           this.engineOsc.frequency.setTargetAtTime(85 + speedNorm * 210, now, 0.06);
           this.engineFilter.frequency.setTargetAtTime(480 + speedNorm * 950, now, 0.06);
           this.engineGain.gain.setTargetAtTime(0.025 + speedNorm * 0.032, now, 0.06);
+        } else if (t === 'truck') {
+          this.engineOsc.type = 'sawtooth';
+          this.engineOsc.frequency.setTargetAtTime(34 + speedNorm * 68 + (state.nitro ? 24 : 0), now, 0.08);
+          this.engineFilter.frequency.setTargetAtTime(160 + speedNorm * 420 + (state.nitro ? 240 : 0), now, 0.08);
+          this.engineGain.gain.setTargetAtTime(0.042 + speedNorm * 0.04, now, 0.08);
         } else {
           this.engineOsc.type = 'sawtooth';
           const base = t === 'formula' ? 92 : t === 'hypercar' || t === 'diamond_car' ? 68 : 52;

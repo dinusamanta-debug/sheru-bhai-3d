@@ -606,6 +606,7 @@
     bike: { name: 'Superbike', maxSpeed: 54, accel: 40, turn: 3.1, type: 'bike', seatY: 0.95, halfW: 0.6, halfL: 1.5, nitroColor: 0xf43f5e },
     heli: { name: 'Royal Helicopter', maxSpeed: 46, accel: 28, turn: 2.1, type: 'heli', seatY: 1.2, halfW: 1.8, halfL: 3.8, nitroColor: 0xfacc15 },
     jet: { name: 'Sheru Jet', maxSpeed: 88, accel: 44, turn: 2.2, type: 'jet', seatY: 1.1, halfW: 2.6, halfL: 4.5, nitroColor: 0x38bdf8 },
+    truck: { name: 'Royal Truck', maxSpeed: 42, accel: 26, turn: 2.0, type: 'truck', seatY: 2.15, halfW: 1.48, halfL: 4.15, nitroColor: 0xfacc15, hasCockpit: true },
     police: { name: 'Police Cruiser', maxSpeed: 42, accel: 26, turn: 2.2, type: 'car', seatY: 0.85, halfW: 1.1, halfL: 2.45, nitroColor: 0x3b82f6 }
   };
 
@@ -839,6 +840,282 @@
       flame.position.set(0, 1.15, -5.6);
       tilt.add(flame);
       meta.flame = flame;
+    } else if (type === 'truck') {
+      const ivoryMat = matStd(0xfffdf6, 0.35, 0.24, 0xfaf3e3, 0.08);
+      const chromeMat = matStd(0xe2e8f0, 0.72, 0.16);
+      const leatherMat = matStd(0x231c16, 0.15, 0.65);
+      const dashAccent = matStd(0x7c2d12, 0.25, 0.5);
+      const redTrim = matStd(0xdc2626, 0.25, 0.35, 0x991b1b, 0.15);
+      const furMat = matStd(0xffffff, 0.04, 0.5, 0xfffdf8, 0.08);
+
+      // Undercarriage chassis frame & side fuel tanks
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.44, 8.2), blackMat);
+      frame.position.set(0, 0.76, -0.1);
+      frame.castShadow = true;
+      tilt.add(frame);
+      [-1.32, 1.32].forEach((tx) => {
+        const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 1.8, 12), chromeMat);
+        tank.rotation.x = Math.PI / 2;
+        tank.position.set(tx, 0.78, 0.55);
+        tilt.add(tank);
+        const step = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.08, 1.45), goldMat);
+        step.position.set(tx, 0.64, 1.45);
+        tilt.add(step);
+      });
+
+      // Tall Royal Hood & Gold Grille (visible right over the dashboard in Steering View!)
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(2.48, 1.18, 2.3), ivoryMat);
+      hood.position.set(0, 1.56, 2.75);
+      hood.castShadow = true;
+      tilt.add(hood);
+      const hoodStripe = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.08, 2.32), goldMat);
+      hoodStripe.position.set(0, 2.16, 2.75);
+      tilt.add(hoodStripe);
+      // Hood lion crest ornament!
+      const hoodCrest = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), goldMat);
+      hoodCrest.position.set(0, 2.28, 3.72);
+      tilt.add(hoodCrest);
+
+      // Bold Gold Vertical Radiator Grille & Heavy Bullbar Bumper
+      const grilleFrame = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.98, 0.14), goldMat);
+      grilleFrame.position.set(0, 1.52, 3.92);
+      tilt.add(grilleFrame);
+      for (let gx = -0.64; gx <= 0.65; gx += 0.255) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.84, 0.18), blackMat);
+        bar.position.set(gx, 1.52, 3.94);
+        tilt.add(bar);
+      }
+      const bumper = new THREE.Mesh(new THREE.BoxGeometry(2.96, 0.42, 0.42), goldMat);
+      bumper.position.set(0, 0.86, 4.02);
+      tilt.add(bumper);
+      const bullbar = new THREE.Mesh(new THREE.TorusGeometry(0.82, 0.06, 8, 16, Math.PI), chromeMat);
+      bullbar.position.set(0, 0.98, 4.18);
+      tilt.add(bullbar);
+
+      // Tall Royal Truck Cab (hollow upper windshield for real interior steering view!)
+      const cabLower = new THREE.Mesh(new THREE.BoxGeometry(2.74, 1.15, 2.25), ivoryMat);
+      cabLower.position.set(0, 1.55, 0.82);
+      cabLower.castShadow = true;
+      tilt.add(cabLower);
+      const cabGoldBand = new THREE.Mesh(new THREE.BoxGeometry(2.78, 0.2, 2.28), goldMat);
+      cabGoldBand.position.set(0, 1.72, 0.82);
+      const cabRedBand = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.09, 2.29), redTrim);
+      cabRedBand.position.set(0, 1.56, 0.82);
+      tilt.add(cabGoldBand, cabRedBand);
+
+      // Cab back wall & roof & sleek corner A-pillars
+      const cabBack = new THREE.Mesh(new THREE.BoxGeometry(2.74, 1.38, 0.22), ivoryMat);
+      cabBack.position.set(0, 2.75, -0.2);
+      tilt.add(cabBack);
+      const cabRoof = new THREE.Mesh(new THREE.BoxGeometry(2.82, 0.22, 2.48), ivoryMat);
+      cabRoof.position.set(0, 3.48, 0.86);
+      cabRoof.castShadow = true;
+      tilt.add(cabRoof);
+      const roofVisor = new THREE.Mesh(new THREE.BoxGeometry(2.88, 0.16, 0.42), goldMat);
+      roofVisor.position.set(0, 3.42, 2.02);
+      roofVisor.rotation.x = 0.22;
+      tilt.add(roofVisor);
+      // Glowing roof marker lamps
+      [-0.95, -0.45, 0, 0.45, 0.95].forEach((mx) => {
+        const marker = new THREE.Mesh(
+          new THREE.SphereGeometry(0.08, 8, 8),
+          matStd(0xfef08a, 0.2, 0.1, 0xf59e0b, 1.8)
+        );
+        marker.position.set(mx, 3.6, 1.9);
+        tilt.add(marker);
+      });
+      // Windshield A-pillars
+      [-1.3, 1.3].forEach((px) => {
+        const pillarF = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.38, 0.14), goldMat);
+        pillarF.position.set(px, 2.76, 1.88);
+        pillarF.rotation.x = -0.06;
+        tilt.add(pillarF);
+        // Side mirror arm + mirror housing
+        const mArm = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.56, 8), chromeMat);
+        mArm.rotation.z = Math.PI / 2;
+        mArm.position.set(px + (px > 0 ? 0.28 : -0.28), 2.78, 1.85);
+        const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.58, 0.24), blackMat);
+        mirror.position.set(px + (px > 0 ? 0.54 : -0.54), 2.78, 1.85);
+        const mirrorTrim = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.62, 0.08), goldMat);
+        mirrorTrim.position.set(px + (px > 0 ? 0.54 : -0.54), 2.78, 1.96);
+        tilt.add(mArm, mirror, mirrorTrim);
+      });
+
+      // Exterior tinted windshield (hidden in Steering View so road ahead is 100% crystal clear!)
+      const extWindshield = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.5, 1.24),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.5, roughness: 0.1, transparent: true, opacity: 0.52, side: THREE.DoubleSide })
+      );
+      extWindshield.position.set(0, 2.76, 1.91);
+      tilt.add(extWindshield);
+      meta.extWindshield = extWindshield;
+
+      // Side windows
+      [-1.36, 1.36].forEach((sx) => {
+        const sw = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.15), glassMat);
+        sw.rotation.y = Math.PI / 2;
+        sw.position.set(sx, 2.76, 0.85);
+        tilt.add(sw);
+      });
+
+      // Twin tall vertical gold/chrome exhaust stacks behind cab!
+      [-1.44, 1.44].forEach((ex) => {
+        const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 3.1, 10), chromeMat);
+        stack.position.set(ex, 2.45, -0.45);
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.13, 0.28, 10), goldMat);
+        cap.position.set(ex, 4.02, -0.48);
+        cap.rotation.x = -0.3;
+        tilt.add(stack, cap);
+      });
+
+      // Flatbed Cargo Deck + Gold Side Rails + Luxury Gold & Diamond Cargo!
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(2.78, 0.28, 4.4), new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.8 }));
+      deck.position.set(0, 1.12, -2.5);
+      deck.receiveShadow = true;
+      tilt.add(deck);
+      [-1.34, 1.34].forEach((rx) => {
+        const sideWall = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.72, 4.36), ivoryMat);
+        sideWall.position.set(rx, 1.56, -2.5);
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 4.42), goldMat);
+        rail.position.set(rx, 1.94, -2.5);
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 4.42), redTrim);
+        stripe.position.set(rx, 1.48, -2.5);
+        tilt.add(sideWall, rail, stripe);
+      });
+      const tailGate = new THREE.Mesh(new THREE.BoxGeometry(2.78, 0.78, 0.14), ivoryMat);
+      tailGate.position.set(0, 1.56, -4.68);
+      const tailTrim = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.14, 0.18), goldMat);
+      tailTrim.position.set(0, 1.94, -4.68);
+      tilt.add(tailGate, tailTrim);
+
+      // Gold Bullion & Diamond Cargo Crates tied on the flatbed!
+      const crate1 = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.9, 1.2), goldMat);
+      crate1.position.set(-0.55, 1.72, -2.0);
+      crate1.castShadow = true;
+      const crate2 = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.8, 1.1), matStd(0x38bdf8, 0.5, 0.15, 0x0284c7, 0.35));
+      crate2.position.set(0.58, 1.66, -2.25);
+      const crate3 = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.75, 1.1), goldMat);
+      crate3.position.set(0.0, 1.64, -3.55);
+      tilt.add(crate1, crate2, crate3);
+
+      // 6 Heavy-Duty Gold-Rimmed Wheels (2 front + 4 tandem rear!)
+      [
+        [-1.36, 0.62, 2.9], [1.36, 0.62, 2.9],
+        [-1.38, 0.62, -1.75], [1.38, 0.62, -1.75],
+        [-1.38, 0.62, -3.2], [1.38, 0.62, -3.2]
+      ].forEach(([x, y, z]) => {
+        const w = createWheel(0.62, 0.44, 0xfacc15);
+        w.position.set(x, y, z);
+        group.add(w);
+        wheels.push(w);
+      });
+      meta.lights = addCarLights(tilt, 0.92, 3.96, -4.74, 1.15);
+
+      // --- REAL 3D INTERIOR STEERING WHEEL COCKPIT ---
+      const cockpit = new THREE.Group();
+      tilt.add(cockpit);
+      meta.cockpitGroup = cockpit;
+
+      // Dashboard cowling (lowered so the ivory hood & gold crest shine clearly!)
+      const dash = new THREE.Mesh(new THREE.BoxGeometry(2.58, 0.44, 0.76), leatherMat);
+      dash.position.set(0, 1.94, 1.56);
+      const dashTop = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.06, 0.8), dashAccent);
+      dashTop.position.set(0, 2.18, 1.56);
+      const dashTrim = new THREE.Mesh(new THREE.BoxGeometry(2.58, 0.055, 0.06), goldMat);
+      dashTrim.position.set(0, 2.14, 1.18);
+      cockpit.add(dash, dashTop, dashTrim);
+
+      // Glowing Gauge Cluster CanvasTexture (Speedometer + RPM + SHERU logo)
+      const gCanvas = document.createElement('canvas');
+      gCanvas.width = 512;
+      gCanvas.height = 160;
+      const gCtx = gCanvas.getContext('2d');
+      gCtx.fillStyle = '#0f172a';
+      gCtx.fillRect(0, 0, 512, 160);
+      gCtx.strokeStyle = '#facc15';
+      gCtx.lineWidth = 6;
+      gCtx.strokeRect(6, 6, 500, 148);
+      [120, 392].forEach((cx, idx) => {
+        gCtx.strokeStyle = '#facc15';
+        gCtx.lineWidth = 6;
+        gCtx.beginPath();
+        gCtx.arc(cx, 84, 52, Math.PI * 0.75, Math.PI * 2.25);
+        gCtx.stroke();
+        gCtx.strokeStyle = idx === 0 ? '#38bdf8' : '#f97316';
+        gCtx.lineWidth = 7;
+        gCtx.beginPath();
+        gCtx.arc(cx, 84, 42, Math.PI * 0.8, Math.PI * (idx === 0 ? 1.55 : 1.75));
+        gCtx.stroke();
+        gCtx.fillStyle = '#fef08a';
+        gCtx.font = 'bold 20px system-ui, sans-serif';
+        gCtx.textAlign = 'center';
+        gCtx.fillText(idx === 0 ? 'KM/H' : 'RPM', cx, 114);
+      });
+      gCtx.fillStyle = '#facc15';
+      gCtx.font = '900 28px system-ui, sans-serif';
+      gCtx.fillText('SHERU', 256, 76);
+      gCtx.fillStyle = '#e0f2fe';
+      gCtx.font = '700 20px system-ui, sans-serif';
+      gCtx.fillText('ROYAL V8', 256, 110);
+      const gaugeTex = new THREE.CanvasTexture(gCanvas);
+      const gaugePlane = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.92, 0.28),
+        new THREE.MeshBasicMaterial({ map: gaugeTex })
+      );
+      gaugePlane.position.set(0, 2.31, 1.24);
+      gaugePlane.rotation.y = Math.PI;
+      gaugePlane.rotation.x = 0.16;
+      cockpit.add(gaugePlane);
+
+      // Cute dangling mini gold crown ornament from top windshield!
+      const charmCord = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.24, 6), goldMat);
+      charmCord.position.set(0, 3.24, 1.76);
+      const charmCrown = new THREE.Mesh(new THREE.OctahedronGeometry(0.072, 0), goldMat);
+      charmCrown.position.set(0, 3.09, 1.76);
+      cockpit.add(charmCord, charmCrown);
+
+      // Steering Column + Animated Rotating 3D Steering Wheel!
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, 0.56, 12), blackMat);
+      col.rotation.x = Math.PI / 2 - 0.34;
+      col.position.set(0, 1.94, 1.22);
+      cockpit.add(col);
+
+      const steeringWheel = new THREE.Group();
+      steeringWheel.position.set(0, 2.02, 0.96);
+      steeringWheel.rotation.x = -0.34;
+      const wheelRim = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.038, 12, 28), leatherMat);
+      const goldAccentTop = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.048, 10, 14, Math.PI * 0.2), goldMat);
+      goldAccentTop.rotation.z = Math.PI * 0.4;
+      const wheelHub = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.092, 0.06, 16), goldMat);
+      wheelHub.rotation.x = Math.PI / 2;
+      const spokeL = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.055, 0.038), goldMat);
+      spokeL.position.x = -0.16;
+      const spokeR = spokeL.clone();
+      spokeR.position.x = 0.16;
+      const spokeD = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.28, 0.038), goldMat);
+      spokeD.position.y = -0.16;
+      steeringWheel.add(wheelRim, goldAccentTop, wheelHub, spokeL, spokeR, spokeD);
+
+      // Sheru Bhai's white lion paws cleanly gripping outside rim!
+      [-0.325, 0.325].forEach((px) => {
+        const paw = new THREE.Mesh(new THREE.SphereGeometry(0.078, 12, 10), furMat);
+        paw.scale.set(0.95, 1.08, 0.9);
+        paw.position.set(px, 0.04, -0.04);
+        const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.018, 6, 12), goldMat);
+        cuff.position.set(px * 1.1, -0.05, -0.14);
+        cuff.rotation.x = Math.PI / 2.6;
+        const armStub = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.076, 0.34, 10), ivoryMat);
+        armStub.position.set(px * 1.22, -0.12, -0.26);
+        armStub.rotation.x = Math.PI / 2.4;
+        armStub.rotation.z = px > 0 ? 0.26 : -0.26;
+        steeringWheel.add(paw, cuff, armStub);
+      });
+
+      cockpit.add(steeringWheel);
+      meta.steeringWheel = steeringWheel;
+      // Camera anchor framed to show full steering wheel, lion paws, SHERU ROYAL V8 gauges, hood & mirrors!
+      meta.cockpitAnchor = new THREE.Vector3(0, 2.64, 0.08);
+      meta.cockpitLook = new THREE.Vector3(0, 1.98, 4.9);
     } else if (type === 'police') {
       const whiteMat = matStd(0xf8fafc, 0.5, 0.28);
       const navyMat = matStd(0x1e3a8a, 0.55, 0.26);
@@ -905,7 +1182,7 @@
         new THREE.MeshBasicMaterial({ color: fCol, transparent: true, opacity: 0.85 })
       );
       flame.rotation.x = -Math.PI / 2;
-      flame.position.set(0, 0.5, type === 'bike' ? -1.95 : -3.25);
+      flame.position.set(0, 0.5, type === 'bike' ? -1.95 : type === 'truck' ? -5.55 : -3.25);
       flame.visible = false;
       tilt.add(flame);
       meta.flame = flame;

@@ -104,6 +104,7 @@
       this.nearbyVehicle = null;
 
       // Spawn iconic initial vehicles
+      this._spawnVehicle('truck', 11, 48, Math.PI, false);
       this._spawnVehicle('hypercar', -8, 46, Math.PI / 2, false);
       this._spawnVehicle('diamond_car', 6, 40, Math.PI / 2, false);
       this._spawnVehicle('bike', -20, 44, 0, false);
@@ -154,6 +155,8 @@
       this.camYaw = Math.PI;
       this.camPitch = 0.28;
       this.selfieMode = false;
+      this.cockpitView = false;
+      this.steerAngle = 0;
       this.titleOrbit = 0;
       this.cameraSnapshots = [];
 
@@ -243,6 +246,7 @@
         if (k === 'h') this.hornOrRoar();
         if (k === 'r') this.doRoar();
         if (k === 'm') this.toggleSelfie();
+        if (k === 'v' && this.activeVehicle) this.toggleCockpitView();
         if (k === 'escape' && this.phoneOpen) this.togglePhone(false);
         if (k === ' ' && !this.activeVehicle && !this.phoneOpen) this.doJump();
       });
@@ -376,10 +380,24 @@
       this._renderPhoneApp();
     }
 
+    toggleCockpitView(forceState) {
+      if (!this.activeVehicle) return;
+      const v = this.activeVehicle;
+      this.cockpitView = typeof forceState === 'boolean' ? forceState : !this.cockpitView;
+      if (v.meta && v.meta.extWindshield) {
+        v.meta.extWindshield.visible = !this.cockpitView;
+      }
+      window.SheruAudio.click();
+      this._updateContextButtons();
+      this.toast(this.cockpitView ? '🛞 Steering View ON' : '🎥 Chase Camera ON');
+    }
+
     toggleVehicle() {
       if (this.activeVehicle) {
         // Exit vehicle
         const v = this.activeVehicle;
+        if (v.meta && v.meta.extWindshield) v.meta.extWindshield.visible = true;
+        this.cockpitView = false;
         const exitX = v.group.position.x - Math.cos(v.group.rotation.y) * (v.spec.halfW + 1.8);
         const exitZ = v.group.position.z + Math.sin(v.group.rotation.y) * (v.spec.halfW + 1.8);
         const res = this.world.resolveBuildingCollisions(exitX, exitZ, 0.8);
@@ -399,8 +417,16 @@
         this.selfieMode = false;
         this.sheru.root.visible = false;
         this.camYaw = this.activeVehicle.group.rotation.y;
+        this.cockpitView = !!this.activeVehicle.spec.hasCockpit;
+        if (this.activeVehicle.meta && this.activeVehicle.meta.extWindshield) {
+          this.activeVehicle.meta.extWindshield.visible = !this.cockpitView;
+        }
         window.SheruAudio.click();
-        this.toast(`🔥 Driving ${this.activeVehicle.spec.name}`);
+        if (this.activeVehicle.type === 'truck') {
+          this.toast('🚚 Royal Truck Steering View! (V / Button to switch)');
+        } else {
+          this.toast(`🔥 Driving ${this.activeVehicle.spec.name}`);
+        }
         if (this.activeVehicle.type === 'heli' || this.activeVehicle.type === 'jet') {
           this._checkMission('fly_heli');
         }
@@ -635,6 +661,7 @@
       } else if (this.activePhoneApp === 'vehicles') {
         title.textContent = 'Vehicles';
         const items = [
+          ['truck', 'Royal Truck', 'Steering View • Heavy Boss', 'TRUCK'],
           ['hypercar', 'Lion Hypercar', 'White • Black • Gold', 'FAST'],
           ['diamond_car', 'Diamond Supercar', 'Diamond & Gold Edition', 'ULTRA'],
           ['formula', 'Formula Gold', 'Showroom Race Spec', 'PRO'],
@@ -772,6 +799,7 @@
       const shootBtn = document.getElementById('btn-shoot');
       const jumpBtn = document.getElementById('btn-jump');
       const downBtn = document.getElementById('btn-down');
+      const camBtn = document.getElementById('btn-cam-view');
       if (!enterBtn) return;
 
       if (this.activeVehicle) {
@@ -781,12 +809,18 @@
         shootBtn.innerHTML = '<span>HORN</span>';
         jumpBtn.innerHTML = isAir ? '<span>UP ▲</span>' : '<span>BOOST</span>';
         if (downBtn) downBtn.classList.toggle('hidden', !isAir);
+        if (camBtn) {
+          camBtn.classList.remove('hidden');
+          camBtn.classList.toggle('active', this.cockpitView);
+          camBtn.textContent = this.cockpitView ? '🎥 CHASE VIEW' : '🛞 STEER VIEW';
+        }
       } else {
         enterBtn.classList.toggle('hidden', !this.nearbyVehicle);
         enterBtn.innerHTML = this.nearbyVehicle ? `<span>DRIVE</span>` : '';
         shootBtn.innerHTML = '<span>FIRE</span>';
         jumpBtn.innerHTML = '<span>JUMP</span>';
         if (downBtn) downBtn.classList.add('hidden');
+        if (camBtn) camBtn.classList.add('hidden');
       }
     }
 
@@ -1009,6 +1043,11 @@
           if (v.meta.flame) {
             v.meta.flame.visible = boost;
             if (boost) v.meta.flame.scale.set(1, 0.8 + Math.random() * 0.6, 1);
+          }
+          // Animate 3D Steering Wheel & Sheru Bhai's paws (+angle = clockwise right turn from driver seat!)
+          this.steerAngle += (inRight * 1.15 - this.steerAngle) * Math.min(1, dt * 10);
+          if (v.meta.steeringWheel) {
+            v.meta.steeringWheel.rotation.z = this.steerAngle;
           }
           if (v.type === 'bike') {
             v.meta.bodyTilt.rotation.z += (-inRight * Math.min(1, Math.abs(v.speed) / 20) * 0.38 - v.meta.bodyTilt.rotation.z) * Math.min(1, dt * 8);
@@ -1324,7 +1363,31 @@
       let desiredPos;
       let lookAt;
 
-      if (this.selfieMode && !this.activeVehicle) {
+      if (this.activeVehicle && this.cockpitView) {
+        const v = this.activeVehicle;
+        v.group.updateMatrixWorld(true);
+        let camW;
+        let lookW;
+        if (v.meta && v.meta.cockpitAnchor && v.meta.cockpitLook) {
+          camW = v.meta.cockpitAnchor.clone().applyMatrix4(v.meta.bodyTilt.matrixWorld);
+          lookW = v.meta.cockpitLook.clone().applyMatrix4(v.meta.bodyTilt.matrixWorld);
+        } else {
+          const anchor = new THREE.Vector3(0, v.spec.seatY + 0.72, 0.35);
+          const look = new THREE.Vector3(0, v.spec.seatY + 0.48, 8.0);
+          camW = anchor.applyMatrix4(v.meta.bodyTilt.matrixWorld);
+          lookW = look.applyMatrix4(v.meta.bodyTilt.matrixWorld);
+        }
+        this.camera.position.copy(camW);
+        if (this.shake > 0) {
+          this.shake = Math.max(0, this.shake - dt * 2.2);
+          this.camera.position.x += (Math.random() - 0.5) * this.shake * 0.4;
+          this.camera.position.y += (Math.random() - 0.5) * this.shake * 0.4;
+        }
+        this.camera.lookAt(lookW);
+        this.sunLight.position.set(targetPos.x - 42, 110, targetPos.z - 52);
+        this.sunLight.target.position.copy(targetPos);
+        return;
+      } else if (this.selfieMode && !this.activeVehicle) {
         const yaw = this.sheru.root.rotation.y + Math.sin(this.elapsed * 0.4) * 0.25;
         desiredPos = new THREE.Vector3(
           targetPos.x + Math.sin(yaw) * 4.2,
@@ -1333,14 +1396,14 @@
         );
         lookAt = new THREE.Vector3(targetPos.x, targetPos.y + 1.68, targetPos.z);
       } else {
-        const dist = this.activeVehicle ? (this.activeVehicle.type === 'jet' ? 14 : this.activeVehicle.type === 'heli' ? 13 : 9.8) : 7.6;
-        const heightOffset = this.activeVehicle ? 2.4 : 1.9;
+        const dist = this.activeVehicle ? (this.activeVehicle.type === 'jet' ? 14 : this.activeVehicle.type === 'heli' ? 13 : this.activeVehicle.type === 'truck' ? 13.5 : 9.8) : 7.6;
+        const heightOffset = this.activeVehicle ? (this.activeVehicle.type === 'truck' ? 3.8 : 2.4) : 1.9;
         desiredPos = new THREE.Vector3(
           targetPos.x - Math.sin(this.camYaw) * Math.cos(this.camPitch) * dist,
           targetPos.y + heightOffset + Math.sin(this.camPitch) * dist * 0.78,
           targetPos.z - Math.cos(this.camYaw) * Math.cos(this.camPitch) * dist
         );
-        lookAt = new THREE.Vector3(targetPos.x, targetPos.y + (this.activeVehicle ? 1.3 : 1.65), targetPos.z);
+        lookAt = new THREE.Vector3(targetPos.x, targetPos.y + (this.activeVehicle ? (this.activeVehicle.type === 'truck' ? 2.1 : 1.3) : 1.65), targetPos.z);
       }
 
       this.camera.position.lerp(desiredPos, Math.min(1, dt * 8.5));
@@ -1388,6 +1451,7 @@
     document.getElementById('phone-close-btn').onclick = () => game.togglePhone(false);
     document.getElementById('phone-back-btn').onclick = () => game.openPhoneApp('home');
     document.getElementById('btn-enter').onclick = () => game.toggleVehicle();
+    document.getElementById('btn-cam-view').onclick = () => game.toggleCockpitView();
     document.getElementById('btn-roar').onclick = () => game.hornOrRoar();
     document.getElementById('btn-mute').onclick = (e) => {
       const next = !window.SheruAudio.muted;

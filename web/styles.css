@@ -266,8 +266,33 @@ html, body {
 }
 
 .phone-trigger:active { transform: scale(0.93); }
+
+.cam-view-btn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(250, 204, 21, 0.75);
+  background: rgba(20, 17, 13, 0.82);
+  color: #fde047;
+  font-weight: 800;
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
+}
+.cam-view-btn.active {
+  background: linear-gradient(135deg, #38bdf8, #0284c7);
+  color: #ffffff;
+  border-color: #e0f2fe;
+}
+.cam-view-btn:active { transform: scale(0.93); }
+
 #hud.phone-open .action-pad,
-#hud.phone-open .phone-trigger {
+#hud.phone-open .phone-trigger,
+#hud.phone-open .cam-view-btn {
   opacity: 0;
   pointer-events: none;
 }
