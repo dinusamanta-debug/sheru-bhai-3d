@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="description" content="Sheru Bhai 3D — Open-world royal white lion life simulator featuring supercars, helicopter, jet, gold-and-ivory smartphone, police chases, and dynamic weather." />
+  <title>Sheru Bhai 3D — Royal Life Simulator</title>
+  <link rel="icon" href="assets/sheru_icon.jpg" type="image/jpeg" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Start Screen -->
+  <section id="start-screen" aria-label="Sheru Bhai 3D Start Screen">
+    <div class="start-card">
+      <div class="start-brand">
+        <img src="assets/sheru_icon.jpg" alt="Sheru Bhai" class="start-logo" />
+        <h1 class="start-title">Sheru Bhai<span>Royal Life 3D</span></h1>
+      </div>
+      <p class="start-desc">Rule the island as the billionaire white lion. Summon hypercars, helicopters, and jets from your gold phone, customize your crown &amp; shades, hit stunt ramps, and outrun the police.</p>
+      <button id="btn-play" class="play-btn">Play Now</button>
+      <div class="start-hints">
+        <span>Touch Joystick / WASD</span>
+        <span>E: Drive / Fly</span>
+        <span>P: Gold Phone</span>
+        <span>R: Lion Roar</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Active HUD -->
+  <div id="hud" class="hidden">
+    <div class="hud-top-left">
+      <div class="minimap-wrap">
+        <canvas id="minimap-canvas" width="128" height="128"></canvas>
+      </div>
+      <div class="hud-info-col">
+        <div id="hud-district" class="hud-badge">Royal Villa</div>
+        <div id="hud-mission" class="hud-badge">Summon a ride from Phone</div>
+      </div>
+    </div>
+
+    <div class="hud-top-right">
+      <div class="hud-money-row">
+        <div id="hud-money">₹ 10,00,00,000</div>
+        <button id="btn-weather-quick" class="hud-icon-btn" title="Change Weather">☀️</button>
+        <button id="btn-mute" class="hud-icon-btn" title="Toggle Sound">🔊</button>
+      </div>
+      <button id="btn-phone" class="phone-trigger">📱 PHONE</button>
+      <div id="hud-stars"></div>
+    </div>
+
+    <div id="hud-speed" class="hidden">0 KM/H</div>
+
+    <!-- Left Virtual Joystick -->
+    <div id="joystick-zone" aria-label="Movement Joystick">
+      <div id="joystick-knob"></div>
+    </div>
+
+    <!-- Right Action Pad -->
+    <div class="action-pad">
+      <button id="btn-down" class="act-btn hidden">DOWN ▼</button>
+      <button id="btn-roar" class="act-btn">ROAR</button>
+      <button id="btn-enter" class="act-btn enter hidden">DRIVE</button>
+      <button id="btn-sprint" class="act-btn">RUN</button>
+      <button id="btn-jump" class="act-btn primary">JUMP</button>
+      <button id="btn-shoot" class="act-btn danger">FIRE</button>
+    </div>
+  </div>
+
+  <!-- Gold & Ivory Smartphone Overlay -->
+  <div id="phone-overlay" class="hidden" role="dialog" aria-label="Sheru Bhai Smartphone">
+    <div class="phone-frame">
+      <div class="phone-notch"></div>
+      <div class="phone-header">
+        <button id="phone-back-btn" class="phone-nav-btn" aria-label="Back">←</button>
+        <span id="phone-header-title">SHERU OS</span>
+        <button id="phone-close-btn" class="phone-nav-btn" aria-label="Close">✕</button>
+      </div>
+      <div id="phone-body"></div>
+    </div>
+  </div>
+
+  <div id="toast-banner"></div>
+  <div id="camera-flash"></div>
+
+  <!-- Bundled Offline Three.js + Game Modules -->
+  <script src="vendor/three.min.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/models.js"></script>
+  <script src="js/world.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>

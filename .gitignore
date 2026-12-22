@@ -1,0 +1,9 @@
+# Build outputs & temp files
+android/app/build/
+android/app/src/main/assets/www/
+android/debug.keystore
+*.apk.idsig
+*.keystore
+.gradle/
+local.properties
+.DS_Store
