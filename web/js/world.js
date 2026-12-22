@@ -120,55 +120,60 @@
       }, 1, 1);
     }
 
-    // Ocean plane
-    const oceanGeo = new THREE.PlaneGeometry(1400, 1400, 24, 24);
+    // --- Infinite Endless Ground Plane (follows player smoothly!) ---
+    const infGrassTex = grassTex.clone();
+    infGrassTex.needsUpdate = true;
+    infGrassTex.repeat.set(90, 90);
+    const infiniteGround = new THREE.Mesh(
+      new THREE.PlaneGeometry(1800, 1800),
+      new THREE.MeshStandardMaterial({ map: infGrassTex, roughness: 0.92 })
+    );
+    infiniteGround.rotation.x = -Math.PI / 2;
+    infiniteGround.position.set(0, -0.02, 0);
+    infiniteGround.receiveShadow = true;
+    scene.add(infiniteGround);
+
+    // Coastal Royal Lagoon (East edge — replaces dead-end ocean wall so map is unlimited!)
     const oceanMat = new THREE.MeshStandardMaterial({
-      color: 0x0ea5e9, metalness: 0.35, roughness: 0.22, transparent: true, opacity: 0.92
+      color: 0x0ea5e9, metalness: 0.3, roughness: 0.18, transparent: true, opacity: 0.9
     });
-    const ocean = new THREE.Mesh(oceanGeo, oceanMat);
-    ocean.rotation.x = -Math.PI / 2;
-    ocean.position.y = -1.2;
-    scene.add(ocean);
+    const lagoon = new THREE.Mesh(new THREE.BoxGeometry(58, 0.12, 220), oceanMat);
+    lagoon.position.set(148, -0.01, 0);
+    scene.add(lagoon);
+    const ocean = lagoon; // keep shimmer animation reference
 
-    // Main Island Ground (290 x 270)
-    const islandGeo = new THREE.BoxGeometry(275, 2.4, 255);
-    const island = new THREE.Mesh(islandGeo, new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.9 }));
-    island.position.set(-14, -1.2, 0);
-    island.receiveShadow = true;
-    scene.add(island);
-
-    // Sandy Beach strip (East edge)
+    // Sandy Beach strip (East of Downtown)
     const beach = new THREE.Mesh(
-      new THREE.BoxGeometry(44, 2.1, 220),
+      new THREE.BoxGeometry(40, 0.16, 220),
       new THREE.MeshStandardMaterial({ map: sandTex, roughness: 0.94 })
     );
-    beach.position.set(116, -1.04, 0);
+    beach.position.set(112, 0.01, 0);
     beach.receiveShadow = true;
     scene.add(beach);
 
-    // Beach Mini-Island & Wooden Bridge
+    // Beach Mini-Island & Wooden Bridge (connected smoothly to infinite land!)
     const miniIsland = new THREE.Mesh(
-      new THREE.CylinderGeometry(24, 29, 2.3, 18),
+      new THREE.CylinderGeometry(24, 28, 0.24, 20),
       new THREE.MeshStandardMaterial({ map: sandTex, roughness: 0.94 })
     );
-    miniIsland.position.set(162, -1.08, 54);
+    miniIsland.position.set(162, 0.06, 54);
     miniIsland.receiveShadow = true;
     scene.add(miniIsland);
 
     const bridge = new THREE.Mesh(
-      new THREE.BoxGeometry(36, 0.55, 8.5),
+      new THREE.BoxGeometry(36, 0.38, 8.5),
       new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.85 })
     );
     bridge.position.set(138, 0.22, 54);
     bridge.receiveShadow = true;
     scene.add(bridge);
 
-    // Beach pier extending out
+    // Beach pier extending over lagoon
     const pier = new THREE.Mesh(
-      new THREE.BoxGeometry(26, 0.5, 6.2),
+      new THREE.BoxGeometry(26, 0.35, 6.2),
       new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.85 })
     );
-    pier.position.set(140, 0.25, 16);
+    pier.position.set(140, 0.22, 16);
     pier.receiveShadow = true;
     scene.add(pier);
 
@@ -653,24 +658,347 @@
     rain.visible = false;
     scene.add(rain);
 
-    // --- Ground & Ramp Height Query ---
-    function getGroundY(x, z) {
-      let y = 0;
-      // Check ocean bounds
-      const onMain = x > -151 && x < 123 && z > -127 && z < 127;
-      const onBridge = x >= 118 && x <= 158 && Math.abs(z - 54) <= 5.2;
-      const onMini = Math.hypot(x - 162, z - 54) < 25;
-      const onPier = x >= 122 && x <= 153 && Math.abs(z - 16) <= 3.6;
-      if (onBridge) y = 0.48;
-      else if (onPier) y = 0.48;
-      else if (onMain || onMini) y = 0.08;
-      else y = -1.2;
+    // =========================================================================
+    // INFINITE / ENDLESS PROCEDURAL CHUNK STREAMING ENGINE (NO ENDING POINT!)
+    // =========================================================================
+    const CHUNK_SIZE = 180;
+    const STREAM_RADIUS = 2; // 5x5 active grid (~900x900m rendered at once)
+    const activeChunks = new Map(); // key "cx,cz" -> { group, cx, cz, colliders, ramps, rings, drops, district }
+    const BIOMES = ['skyline', 'oasis', 'stunt', 'township', 'villa_estate'];
+    const BIOME_NAMES = {
+      skyline: 'Endless Skyline',
+      oasis: 'Palm Oasis',
+      stunt: 'Infinite Stunt Park',
+      township: 'Desi Township',
+      villa_estate: 'Royal Estates'
+    };
 
-      // Ramps
+    function hash2D(cx, cz) {
+      let n = Math.imul(cx, 374761393) + Math.imul(cz, 668265263);
+      n = (n ^ (n >>> 13)) >>> 0;
+      n = Math.imul(n, 1274126177) >>> 0;
+      return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+    }
+
+    // Shared geometries & materials for ultra-fast mobile chunk streaming
+    const chRoadMatNS = new THREE.MeshStandardMaterial({
+      map: (() => { const t = roadTex.clone(); t.needsUpdate = true; t.repeat.set(1, 13); return t; })(),
+      roughness: 0.85
+    });
+    const chRoadMatEW = new THREE.MeshStandardMaterial({
+      map: (() => { const t = roadTex.clone(); t.needsUpdate = true; t.repeat.set(1, 13); return t; })(),
+      roughness: 0.85
+    });
+    const chRoadGeo = new THREE.BoxGeometry(11, 0.12, CHUNK_SIZE);
+    const chSandMat = new THREE.MeshStandardMaterial({ map: sandTex, roughness: 0.94 });
+    const chMarbleMat = new THREE.MeshStandardMaterial({ map: marbleTex, roughness: 0.35 });
+    const chPoolMat = new THREE.MeshStandardMaterial({ color: 0x22d3ee, metalness: 0.25, roughness: 0.14, emissive: 0x0891b2, emissiveIntensity: 0.22 });
+    const chRampMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.25, roughness: 0.5 });
+    const chRailMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xd97706, emissiveIntensity: 0.25 });
+    const chRingMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.5, roughness: 0.18, emissive: 0xf59e0b, emissiveIntensity: 0.6 });
+    const chTowerMats = winTextures.map((t) => new THREE.MeshStandardMaterial({ map: t, metalness: 0.35, roughness: 0.35 }));
+    const chHouseMats = houseColors.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.78 }));
+    const chRoofMat = new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.88 });
+    const chUmbMats = umbColors.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7 }));
+    const chGoldBoxGeo = new THREE.BoxGeometry(1.3, 0.88, 0.42);
+    const chDiaGeo = new THREE.OctahedronGeometry(0.9, 0);
+    const chHaloGeo = new THREE.TorusGeometry(1.25, 0.08, 6, 16);
+    const chGoldDropMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.6, roughness: 0.15, emissive: 0xd97706, emissiveIntensity: 0.6 });
+    const chDiaDropMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.6, roughness: 0.15, emissive: 0x0284c7, emissiveIntensity: 0.65 });
+    const chGoldHaloMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.7 });
+    const chDiaHaloMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.7 });
+    const chPalmTrunkGeo = new THREE.CylinderGeometry(0.24, 0.4, 7.2, 6);
+    const chPalmFrondGeo = new THREE.BoxGeometry(0.65, 0.16, 4.0);
+    const chLampPoleGeo = new THREE.CylinderGeometry(0.14, 0.18, 6.2, 6);
+    const chLampBulbGeo = new THREE.SphereGeometry(0.32, 6, 6);
+    const chSharedBulbMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfde047, emissiveIntensity: 0.2 });
+    lamps.push(chSharedBulbMat);
+
+    const chSigns = [
+      new THREE.MeshStandardMaterial({ map: makeBillboardTex('SHERU EMPIRE', 'UNLIMITED WORLD', '#1c1917', '#fef08a', '#facc15') }),
+      new THREE.MeshStandardMaterial({ map: makeBillboardTex('ROYAL ZONE', 'NO ENDING POINT', '#0f172a', '#ffffff', '#38bdf8') }),
+      new THREE.MeshStandardMaterial({ map: makeBillboardTex('ENDLESS CITY', 'DRIVE FOREVER', '#18181b', '#fde047', '#f59e0b') })
+    ];
+
+    function makeChunkPalm(lx, lz, sc) {
+      const g = new THREE.Group();
+      const tr = new THREE.Mesh(chPalmTrunkGeo, trunkMat);
+      tr.position.y = 3.6 * sc;
+      tr.scale.setScalar(sc);
+      g.add(tr);
+      const top = new THREE.Group();
+      top.position.y = 7.2 * sc;
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        const fr = new THREE.Mesh(chPalmFrondGeo, leafMat);
+        fr.scale.setScalar(sc);
+        fr.rotation.y = a;
+        fr.rotation.x = 0.35;
+        fr.position.set(Math.sin(a) * 1.55 * sc, 0, Math.cos(a) * 1.55 * sc);
+        top.add(fr);
+      }
+      g.add(top);
+      g.position.set(lx, 0, lz);
+      return g;
+    }
+
+    function makeChunkDrop(wx, wz, kind, val) {
+      const g = new THREE.Group();
+      const isDia = kind === 'diamond';
+      const core = new THREE.Mesh(isDia ? chDiaGeo : chGoldBoxGeo, isDia ? chDiaDropMat : chGoldDropMat);
+      const halo = new THREE.Mesh(chHaloGeo, isDia ? chDiaHaloMat : chGoldHaloMat);
+      halo.rotation.x = Math.PI / 2;
+      halo.position.y = -0.8;
+      g.add(core, halo);
+      g.position.set(wx, 1.5, wz);
+      scene.add(g);
+      const item = { mesh: g, x: wx, y: 1.5, z: wz, kind, value: val, active: true, respawnTimer: 0, chunkKey: null };
+      collectibles.push(item);
+      return item;
+    }
+
+    function buildChunk(cx, cz) {
+      const key = `${cx},${cz}`;
+      if (activeChunks.has(key)) return;
+      const baseX = cx * CHUNK_SIZE;
+      const baseZ = cz * CHUNK_SIZE;
+      const rng = hash2D(cx, cz);
+      const rng2 = hash2D(cx + 17, cz - 31);
+      const rng3 = hash2D(cx - 53, cz + 71);
+      const biome = BIOMES[Math.floor(rng * BIOMES.length)];
+
+      const group = new THREE.Group();
+      group.position.set(baseX, 0, baseZ);
+
+      const chColliders = [];
+      const chRamps = [];
+      const chRings = [];
+      const chDrops = [];
+
+      function pushCol(lx, lz, sx, sz, h) {
+        const c = { minX: baseX + lx - sx / 2, maxX: baseX + lx + sx / 2, minZ: baseZ + lz - sz / 2, maxZ: baseZ + lz + sz / 2, height: h };
+        colliders.push(c);
+        chColliders.push(c);
+      }
+
+      // Skip overwriting core Royal Capital footprint (x: -145..195, z: -140..125)
+      const isCore = Math.abs(baseX) < 180 && Math.abs(baseZ) < 180;
+      if (isCore) {
+        activeChunks.set(key, { group, cx, cz, colliders: [], ramps: [], rings: [], drops: [], district: null });
+        return;
+      }
+
+      // Seamless cross-highway connecting infinitely across every chunk!
+      const roadNS = new THREE.Mesh(chRoadGeo, chRoadMatNS);
+      roadNS.position.set(0, 0.03, 0);
+      roadNS.receiveShadow = true;
+      const roadEW = new THREE.Mesh(chRoadGeo, chRoadMatEW);
+      roadEW.rotation.y = Math.PI / 2;
+      roadEW.position.set(0, 0.04, 0);
+      roadEW.receiveShadow = true;
+      group.add(roadNS, roadEW);
+
+      // Intersection lamps
+      [[-9, -9], [9, 9], [-9, 48], [9, -48]].forEach(([lx, lz]) => {
+        const pole = new THREE.Mesh(chLampPoleGeo, poleMat);
+        pole.position.set(lx, 3.1, lz);
+        const bulb = new THREE.Mesh(chLampBulbGeo, chSharedBulbMat);
+        bulb.position.set(lx, 6.2, lz);
+        group.add(pole, bulb);
+      });
+
+      // Biome-specific landmarks (kept clear of center roads [-10..10])
+      if (biome === 'skyline') {
+        const corners = [[-44, -44], [44, -44], [-44, 44], [44, 44]];
+        corners.forEach(([lx, lz], i) => {
+          const w = 14 + (i % 2) * 4;
+          const h = 18 + Math.floor(hash2D(cx + i, cz - i) * 30);
+          const d = 14 + ((i + 1) % 2) * 4;
+          const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), chTowerMats[(i + Math.floor(rng2 * 4)) % chTowerMats.length]);
+          m.position.set(lx, h / 2, lz);
+          m.castShadow = true;
+          const cap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.8, 0.9, d + 0.8), goldMat);
+          cap.position.set(lx, h + 0.4, lz);
+          group.add(m, cap);
+          pushCol(lx, lz, w, d, h);
+        });
+        const sign = new THREE.Mesh(new THREE.BoxGeometry(15, 6.5, 0.5), chSigns[Math.floor(rng3 * chSigns.length)]);
+        sign.position.set(44, 24, -36);
+        group.add(sign);
+      } else if (biome === 'oasis') {
+        const sandPad = new THREE.Mesh(new THREE.BoxGeometry(64, 0.12, 64), chSandMat);
+        sandPad.position.set(46, 0.02, 46);
+        const pool = new THREE.Mesh(new THREE.BoxGeometry(28, 0.14, 22), chPoolMat);
+        pool.position.set(46, 0.04, 46);
+        group.add(sandPad, pool);
+        [[-38, -40], [-56, -24], [24, 68], [68, 26], [70, 68], [-44, 46]].forEach(([lx, lz], i) => {
+          group.add(makeChunkPalm(lx, lz, 0.9 + (i % 3) * 0.15));
+        });
+        [[26, 26], [66, 62]].forEach(([lx, lz], i) => {
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 3.2, 6), whiteWall);
+          pole.position.set(lx, 1.6, lz);
+          const top = new THREE.Mesh(new THREE.ConeGeometry(2.3, 0.9, 8), chUmbMats[(i + Math.floor(rng2 * 4)) % chUmbMats.length]);
+          top.position.set(lx, 3.3, lz);
+          group.add(pole, top);
+        });
+      } else if (biome === 'stunt') {
+        // Two big jump ramps + glowing stunt rings!
+        const rampSpecs = [
+          { lx: -34, lz: -36, w: 9, len: 18, maxH: 5.0, rotY: 0 },
+          { lx: 38, lz: 32, w: 9, len: 18, maxH: 5.4, rotY: Math.PI / 2 }
+        ];
+        rampSpecs.forEach((rs) => {
+          const rg = new THREE.Group();
+          rg.position.set(rs.lx, 0, rs.lz);
+          rg.rotation.y = rs.rotY;
+          const slopeAngle = Math.atan2(rs.maxH, rs.len);
+          const mesh = new THREE.Mesh(new THREE.BoxGeometry(rs.w, 0.6, rs.len), chRampMat);
+          mesh.rotation.x = -slopeAngle;
+          mesh.position.set(0, rs.maxH / 2 - 0.15, 0);
+          rg.add(mesh);
+          [-rs.w / 2, rs.w / 2].forEach((sx) => {
+            const rail = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.85, rs.len), chRailMat);
+            rail.rotation.x = -slopeAngle;
+            rail.position.set(sx, rs.maxH / 2 + 0.1, 0);
+            rg.add(rail);
+          });
+          group.add(rg);
+          const rObj = { x: baseX + rs.lx, z: baseZ + rs.lz, halfW: rs.w / 2, halfL: rs.len / 2, dirX: Math.sin(rs.rotY), dirZ: Math.cos(rs.rotY), maxH: rs.maxH };
+          ramps.push(rObj);
+          chRamps.push(rObj);
+
+          // Floating ring ahead of ramp!
+          const rx = baseX + rs.lx + Math.sin(rs.rotY) * 18;
+          const rz = baseZ + rs.lz + Math.cos(rs.rotY) * 18;
+          const ry = rs.maxH + 2.2;
+          const ringMesh = new THREE.Mesh(new THREE.TorusGeometry(4.4, 0.42, 8, 22), chRingMat);
+          ringMesh.position.set(rx, ry, rz);
+          ringMesh.rotation.y = rs.rotY;
+          scene.add(ringMesh);
+          const sRing = { mesh: ringMesh, x: rx, y: ry, z: rz, radius: 5.2, cooldown: 0 };
+          stuntRings.push(sRing);
+          chRings.push(sRing);
+        });
+      } else if (biome === 'township') {
+        [[-38, -38], [-60, -28], [38, 42], [58, 30], [-42, 42], [42, -40]].forEach(([lx, lz], i) => {
+          const h = new THREE.Mesh(new THREE.BoxGeometry(8, 4.6, 7), chHouseMats[(i + Math.floor(rng2 * 5)) % chHouseMats.length]);
+          h.position.set(lx, 2.3, lz);
+          h.castShadow = true;
+          const roof = new THREE.Mesh(new THREE.ConeGeometry(6.4, 2.8, 4), chRoofMat);
+          roof.position.set(lx, 6.0, lz);
+          roof.rotation.y = Math.PI / 4;
+          group.add(h, roof);
+          pushCol(lx, lz, 8, 7, 6);
+        });
+        [[-26, -50], [26, 56], [52, -24], [-56, 26]].forEach(([lx, lz]) => group.add(makeChunkPalm(lx, lz, 1.0)));
+      } else {
+        // villa_estate
+        [[-46, -42], [46, 42]].forEach(([lx, lz]) => {
+          const pad = new THREE.Mesh(new THREE.BoxGeometry(34, 0.14, 28), chMarbleMat);
+          pad.position.set(lx, 0.04, lz);
+          const house = new THREE.Mesh(new THREE.BoxGeometry(20, 8.5, 11), whiteWall);
+          house.position.set(lx, 4.25, lz + 5);
+          house.castShadow = true;
+          const roof = new THREE.Mesh(new THREE.BoxGeometry(22, 1.0, 13), goldMat);
+          roof.position.set(lx, 8.8, lz + 5);
+          const pool = new THREE.Mesh(new THREE.BoxGeometry(11, 0.18, 6.5), chPoolMat);
+          pool.position.set(lx, 0.08, lz - 6);
+          group.add(pad, house, roof, pool);
+          pushCol(lx, lz + 5, 20, 11, 9);
+        });
+        [[-64, -28], [-28, -60], [64, 28], [28, 60]].forEach(([lx, lz]) => group.add(makeChunkPalm(lx, lz, 1.05)));
+      }
+
+      // Add a collectible drop in every outer chunk so exploring forever stays rewarding!
+      const isDia = rng3 > 0.52;
+      const dx = (rng2 - 0.5) * 32;
+      const dz = (rng3 - 0.5) * 32;
+      const dropX = baseX + (Math.abs(dx) < 8 ? 22 : dx);
+      const dropZ = baseZ + (Math.abs(dz) < 8 ? -22 : dz);
+      const dItem = makeChunkDrop(dropX, dropZ, isDia ? 'diamond' : 'gold', isDia ? 750000 : 250000);
+      dItem.chunkKey = key;
+      chDrops.push(dItem);
+
+      scene.add(group);
+      activeChunks.set(key, {
+        group,
+        cx,
+        cz,
+        colliders: chColliders,
+        ramps: chRamps,
+        rings: chRings,
+        drops: chDrops,
+        district: `${BIOME_NAMES[biome]} ${cx},${cz}`
+      });
+    }
+
+    function removeChunk(key) {
+      const ch = activeChunks.get(key);
+      if (!ch) return;
+      scene.remove(ch.group);
+      if (ch.colliders.length) {
+        const set = new Set(ch.colliders);
+        for (let i = colliders.length - 1; i >= 0; i--) if (set.has(colliders[i])) colliders.splice(i, 1);
+      }
+      if (ch.ramps.length) {
+        const set = new Set(ch.ramps);
+        for (let i = ramps.length - 1; i >= 0; i--) if (set.has(ramps[i])) ramps.splice(i, 1);
+      }
+      if (ch.rings.length) {
+        const set = new Set(ch.rings);
+        for (let i = stuntRings.length - 1; i >= 0; i--) {
+          if (set.has(stuntRings[i])) {
+            scene.remove(stuntRings[i].mesh);
+            stuntRings.splice(i, 1);
+          }
+        }
+      }
+      if (ch.drops.length) {
+        const set = new Set(ch.drops);
+        for (let i = collectibles.length - 1; i >= 0; i--) {
+          if (set.has(collectibles[i])) {
+            scene.remove(collectibles[i].mesh);
+            collectibles.splice(i, 1);
+          }
+        }
+      }
+      activeChunks.delete(key);
+    }
+
+    let lastChunkX = null;
+    let lastChunkZ = null;
+    function streamChunks(px, pz) {
+      const curX = Math.round(px / CHUNK_SIZE);
+      const curZ = Math.round(pz / CHUNK_SIZE);
+      if (curX === lastChunkX && curZ === lastChunkZ) return;
+      lastChunkX = curX;
+      lastChunkZ = curZ;
+
+      for (let dz = -STREAM_RADIUS; dz <= STREAM_RADIUS; dz++) {
+        for (let dx = -STREAM_RADIUS; dx <= STREAM_RADIUS; dx++) {
+          buildChunk(curX + dx, curZ + dz);
+        }
+      }
+      for (const [key, ch] of activeChunks.entries()) {
+        if (Math.abs(ch.cx - curX) > STREAM_RADIUS + 1 || Math.abs(ch.cz - curZ) > STREAM_RADIUS + 1) {
+          removeChunk(key);
+        }
+      }
+    }
+
+    // Stream initial surrounding sectors right away!
+    streamChunks(0, 0);
+
+    // --- Ground & Ramp Height Query (NO OCEAN DROP-OFF!) ---
+    function getGroundY(x, z) {
+      let y = 0.08;
+      const onBridge = x >= 118 && x <= 158 && Math.abs(z - 54) <= 5.2;
+      const onPier = x >= 122 && x <= 153 && Math.abs(z - 16) <= 3.6;
+      if (onBridge || onPier) y = 0.42;
+
       for (const r of ramps) {
         const dx = x - r.x;
         const dz = z - r.z;
-        // Project into ramp local coordinates
         const forward = dx * r.dirX + dz * r.dirZ;
         const right = dx * r.dirZ - dz * r.dirX;
         if (Math.abs(right) <= r.halfW + 0.6 && Math.abs(forward) <= r.halfL) {
@@ -681,6 +1009,7 @@
       return y;
     }
 
+    // Zero outer boundary clamps — UNLIMITED map in EVERY direction!
     function resolveBuildingCollisions(x, z, radius) {
       let nx = x;
       let nz = z;
@@ -700,22 +1029,28 @@
           }
         }
       }
-      // Keep inside map island + ocean rim
-      nx = Math.max(-185, Math.min(195, nx));
-      nz = Math.max(-155, Math.min(155, nz));
       return { x: nx, z: nz };
     }
 
     // Weather presets
     const WEATHER = {
-      day: { sky: 0x56b4ff, fog: 0x8fd2ff, fogNear: 105, fogFar: 330, sun: 0xfffbeb, sunInt: 1.55, hemiSky: 0xffffff, hemiGnd: 0x86efac, hemiInt: 1.15, lampInt: 0.2, starOp: 0, rain: false, cloudColor: 0xffffff },
-      sunset: { sky: 0xf4845f, fog: 0xf9a27c, fogNear: 85, fogFar: 290, sun: 0xffb74d, sunInt: 1.35, hemiSky: 0xfde68a, hemiGnd: 0x7c2d12, hemiInt: 0.85, lampInt: 1.1, starOp: 0.25, rain: false, cloudColor: 0xfed7aa },
-      night: { sky: 0x0b132b, fog: 0x0f1a36, fogNear: 68, fogFar: 250, sun: 0x93c5fd, sunInt: 0.52, hemiSky: 0x3b82f6, hemiGnd: 0x0f172a, hemiInt: 0.65, lampInt: 2.1, starOp: 0.95, rain: false, cloudColor: 0x334155 },
-      cloudy: { sky: 0x94a3b8, fog: 0xaab7c4, fogNear: 80, fogFar: 250, sun: 0xf1f5f9, sunInt: 0.9, hemiSky: 0xe2e8f0, hemiGnd: 0x475569, hemiInt: 0.95, lampInt: 0.75, starOp: 0, rain: false, cloudColor: 0xe2e8f0 },
-      rain: { sky: 0x475569, fog: 0x64748b, fogNear: 58, fogFar: 195, sun: 0xcbd5e1, sunInt: 0.68, hemiSky: 0x94a3b8, hemiGnd: 0x1e293b, hemiInt: 0.78, lampInt: 1.8, starOp: 0, rain: true, cloudColor: 0x64748b }
+      day: { sky: 0x56b4ff, fog: 0x8fd2ff, fogNear: 110, fogFar: 350, sun: 0xfffbeb, sunInt: 1.55, hemiSky: 0xffffff, hemiGnd: 0x86efac, hemiInt: 1.15, lampInt: 0.2, starOp: 0, rain: false, cloudColor: 0xffffff },
+      sunset: { sky: 0xf4845f, fog: 0xf9a27c, fogNear: 88, fogFar: 300, sun: 0xffb74d, sunInt: 1.35, hemiSky: 0xfde68a, hemiGnd: 0x7c2d12, hemiInt: 0.85, lampInt: 1.1, starOp: 0.25, rain: false, cloudColor: 0xfed7aa },
+      night: { sky: 0x0b132b, fog: 0x0f1a36, fogNear: 72, fogFar: 260, sun: 0x93c5fd, sunInt: 0.52, hemiSky: 0x3b82f6, hemiGnd: 0x0f172a, hemiInt: 0.65, lampInt: 2.1, starOp: 0.95, rain: false, cloudColor: 0x334155 },
+      cloudy: { sky: 0x94a3b8, fog: 0xaab7c4, fogNear: 82, fogFar: 260, sun: 0xf1f5f9, sunInt: 0.9, hemiSky: 0xe2e8f0, hemiGnd: 0x475569, hemiInt: 0.95, lampInt: 0.75, starOp: 0, rain: false, cloudColor: 0xe2e8f0 },
+      rain: { sky: 0x475569, fog: 0x64748b, fogNear: 60, fogFar: 205, sun: 0xcbd5e1, sunInt: 0.68, hemiSky: 0x94a3b8, hemiGnd: 0x1e293b, hemiInt: 0.78, lampInt: 1.8, starOp: 0, rain: true, cloudColor: 0x64748b }
     };
 
     function updateWorld(dt, time, weatherName, playerPos, lights) {
+      if (playerPos) {
+        // Snap endless ground plane to grass tile step (1800 / 90 = 20m) so texture NEVER slides!
+        const tileStep = 20;
+        infiniteGround.position.x = Math.floor(playerPos.x / tileStep) * tileStep;
+        infiniteGround.position.z = Math.floor(playerPos.z / tileStep) * tileStep;
+        stars.position.set(playerPos.x, 0, playerPos.z);
+        streamChunks(playerPos.x, playerPos.z);
+      }
+
       // Animate showroom car pedestal
       displayCar.rotation.y += dt * 0.65;
 
@@ -724,7 +1059,7 @@
       beacons[1].scale.setScalar(0.85 + Math.cos(time * 9) * 0.35);
 
       // Animate collectibles & stunt rings
-      collectibles.forEach((c) => {
+      for (const c of collectibles) {
         if (!c.active) {
           c.respawnTimer -= dt;
           if (c.respawnTimer <= 0) {
@@ -735,20 +1070,26 @@
           c.mesh.rotation.y += dt * 2.2;
           c.mesh.position.y = c.y + Math.sin(time * 3.1 + c.x) * 0.28;
         }
-      });
-      stuntRings.forEach((r) => {
+      }
+      for (const r of stuntRings) {
         if (r.cooldown > 0) r.cooldown -= dt;
         r.mesh.rotation.z += dt * 0.8;
-      });
+      }
 
-      // Drift clouds
-      clouds.forEach((cg, i) => {
+      // Drift & wrap clouds endlessly around player
+      const px = playerPos ? playerPos.x : 0;
+      const pz = playerPos ? playerPos.z : 0;
+      for (let i = 0; i < clouds.length; i++) {
+        const cg = clouds[i];
         cg.position.x += dt * (1.2 + (i % 3) * 0.5);
-        if (cg.position.x > 190) cg.position.x = -190;
-      });
+        if (cg.position.x - px > 220) cg.position.x = px - 220;
+        if (cg.position.x - px < -220) cg.position.x = px + 220;
+        if (cg.position.z - pz > 220) cg.position.z = pz - 220;
+        if (cg.position.z - pz < -220) cg.position.z = pz + 220;
+      }
 
-      // Subtle ocean wave shimmer
-      ocean.position.y = -1.2 + Math.sin(time * 1.4) * 0.08;
+      // Subtle lagoon shimmer
+      ocean.position.y = -0.02 + Math.sin(time * 1.4) * 0.02;
 
       // Weather apply
       const w = WEATHER[weatherName] || WEATHER.day;
@@ -778,14 +1119,14 @@
     }
 
     function getDistrictName(x, z) {
-      let best = 'Highway Ring';
-      let bestD = 54;
       for (const l of landmarks) {
-        const d = Math.hypot(x - l.x, z - l.z);
-        if (d < bestD) { bestD = d; best = l.name; }
+        if (Math.hypot(x - l.x, z - l.z) < 54) return l.name;
       }
-      if (x > 132 && Math.hypot(x - 162, z - 54) > 25) return 'Open Ocean';
-      return best;
+      const cx = Math.round(x / CHUNK_SIZE);
+      const cz = Math.round(z / CHUNK_SIZE);
+      const ch = activeChunks.get(`${cx},${cz}`);
+      if (ch && ch.district) return ch.district;
+      return 'Endless Highway ∞';
     }
 
     return {
@@ -794,10 +1135,13 @@
       stuntRings,
       collectibles,
       landmarks,
+      activeChunks,
+      CHUNK_SIZE,
       getGroundY,
       resolveBuildingCollisions,
       updateWorld,
       getDistrictName,
+      streamChunks,
       roadRingCoords: { minX: -44, maxX: 44, minZ: -52, maxZ: 28 }
     };
   }

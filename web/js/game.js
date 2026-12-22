@@ -491,12 +491,15 @@
       this.wantedTimer = 18;
       this.hadWantedInMission = true;
       this._updateUI();
-      // Spawn police cars from Police Station if needed
+      // Spawn police cars near Police Station (in capital) or near player (anywhere in unlimited map!)
       const desired = Math.min(3, this.wantedStars);
+      const pPos = this.getPlayerPos();
+      const inCapital = Math.hypot(pPos.x, pPos.z) < 190;
       while (this.police.length < desired) {
         const car = window.SheruModels.createVehicle('police');
-        const sx = 66 + (Math.random() - 0.5) * 14;
-        const sz = -56 + (Math.random() - 0.5) * 10;
+        const ang = Math.random() * Math.PI * 2;
+        const sx = inCapital ? 66 + (Math.random() - 0.5) * 14 : pPos.x + Math.cos(ang) * 58;
+        const sz = inCapital ? -56 + (Math.random() - 0.5) * 10 : pPos.z + Math.sin(ang) * 58;
         car.group.position.set(sx, 0.1, sz);
         this.scene.add(car.group);
         this.police.push({ group: car.group, meta: car.meta, speed: 0, sirenFlip: 0 });
@@ -637,7 +640,7 @@
           ['formula', 'Formula Gold', 'Showroom Race Spec', 'PRO'],
           ['suv', 'Royal SUV', 'Armored Boss Cruiser', 'HEAVY'],
           ['bike', 'Superbike', 'High-Agility Stunt Bike', 'DRIFT'],
-          ['heli', 'Royal Helicopter', 'Fly Anywhere on Island', 'AIR'],
+          ['heli', 'Royal Helicopter', 'Fly Forever — Unlimited', 'AIR'],
           ['jet', 'Sheru Jet', 'Supersonic Afterburner', 'JET']
         ];
         body.innerHTML = `<div class="list-stack">${items.map(([k, n, d, b]) => `
@@ -825,25 +828,42 @@
       const toY = (wz) => h / 2 + (wz - pPos.z) * scale;
 
       ctx.clearRect(0, 0, w, h);
-      // Ocean bg
-      ctx.fillStyle = '#0c4a6e';
+      // Endless land background
+      ctx.fillStyle = '#3f6212';
       ctx.fillRect(0, 0, w, h);
 
-      // Island block
-      ctx.fillStyle = '#3f6212';
-      ctx.fillRect(toX(-151), toY(-127), 274 * scale, 254 * scale);
-      // Beach
+      // Capital Sandy Beach & Coastal Lagoon
       ctx.fillStyle = '#e6c278';
-      ctx.fillRect(toX(94), toY(-110), 44 * scale, 220 * scale);
-      // Mini island
+      ctx.fillRect(toX(92), toY(-110), 40 * scale, 220 * scale);
+      ctx.fillStyle = '#0ea5e9';
+      ctx.fillRect(toX(119), toY(-110), 58 * scale, 220 * scale);
+      ctx.fillStyle = '#e6c278';
       ctx.beginPath();
       ctx.arc(toX(162), toY(54), 24 * scale, 0, Math.PI * 2);
       ctx.fill();
 
-      // Highway ring
+      // Core Highway ring
       ctx.strokeStyle = '#334155';
       ctx.lineWidth = 4;
       ctx.strokeRect(toX(-44), toY(-52), 88 * scale, 80 * scale);
+
+      // Endless streamed chunk highway grid!
+      if (this.world.activeChunks) {
+        const cs = this.world.CHUNK_SIZE;
+        ctx.strokeStyle = '#475569';
+        ctx.lineWidth = 3;
+        for (const ch of this.world.activeChunks.values()) {
+          if (!ch.district) continue;
+          const bx = ch.cx * cs;
+          const bz = ch.cz * cs;
+          ctx.beginPath();
+          ctx.moveTo(toX(bx), toY(bz - cs / 2));
+          ctx.lineTo(toX(bx), toY(bz + cs / 2));
+          ctx.moveTo(toX(bx - cs / 2), toY(bz));
+          ctx.lineTo(toX(bx + cs / 2), toY(bz));
+          ctx.stroke();
+        }
+      }
 
       // Landmarks
       for (const l of this.world.landmarks) {
@@ -855,8 +875,11 @@
       // Collectibles
       for (const c of this.world.collectibles) {
         if (!c.active) continue;
+        const sx = toX(c.x);
+        const sy = toY(c.z);
+        if (sx < -6 || sx > w + 6 || sy < -6 || sy > h + 6) continue;
         ctx.fillStyle = c.kind === 'diamond' ? '#38bdf8' : '#facc15';
-        ctx.fillRect(toX(c.x) - 1.8, toY(c.z) - 1.8, 3.6, 3.6);
+        ctx.fillRect(sx - 1.8, sy - 1.8, 3.6, 3.6);
       }
       // Police flashing dots
       const flashRed = Math.floor(this.elapsed * 8) % 2 === 0;
@@ -880,6 +903,14 @@
       ctx.closePath();
       ctx.fill();
       ctx.restore();
+
+      // Tiny ∞ Endless badge
+      ctx.fillStyle = 'rgba(0,0,0,0.52)';
+      ctx.fillRect(w - 22, 4, 18, 14);
+      ctx.fillStyle = '#fde047';
+      ctx.font = 'bold 12px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('∞', w - 13, 15);
     }
 
     _updateWeather(dt) {
@@ -923,12 +954,10 @@
           v.group.position.y += v.velY * dt;
           const gy = this.world.getGroundY(v.group.position.x, v.group.position.z);
           if (v.group.position.y < gy) { v.group.position.y = gy; v.velY = 0; }
-          if (v.group.position.y > 72) { v.group.position.y = 72; v.velY = 0; }
+          if (v.group.position.y > 90) { v.group.position.y = 90; v.velY = 0; }
           v.altitude = v.group.position.y - gy;
 
-          // Keep inside island boundary
-          v.group.position.x = Math.max(-210, Math.min(220, v.group.position.x));
-          v.group.position.z = Math.max(-185, Math.min(185, v.group.position.z));
+          // UNLIMITED flight — no X/Z boundary walls!
 
           // Banking visual
           v.meta.bodyTilt.rotation.z += (-inRight * (isJet ? 0.55 : 0.25) - v.meta.bodyTilt.rotation.z) * Math.min(1, dt * 6);
@@ -1031,7 +1060,7 @@
           this.playerGrounded = true;
         }
 
-        // Limb & tail animation
+        // Limb, tail, breathing & head animation
         const p = this.sheru.parts;
         const swing = mag > 0.08 ? Math.sin(this.walkCycle) * (sprint ? 0.75 : 0.48) : 0;
         p.leftLeg.rotation.x = swing;
@@ -1039,11 +1068,15 @@
         p.leftArm.rotation.x = -swing * 0.7;
         p.rightArm.rotation.x = this.shootCooldown > 0 ? -1.45 : swing * 0.55 - 0.15;
         p.tail.rotation.y = Math.sin(this.elapsed * 3.5) * 0.35;
+        p.torso.position.y = 1.44 + Math.sin(this.elapsed * 2.6) * 0.018;
+        p.head.rotation.y = mag > 0.08 ? 0 : Math.sin(this.elapsed * 1.4) * 0.12;
         if (this.roarAnim > 0) {
           this.roarAnim -= dt;
           p.head.scale.setScalar(1 + Math.sin(this.roarAnim * 12) * 0.09);
+          p.head.rotation.x = -0.22;
         } else {
           p.head.scale.setScalar(1);
+          p.head.rotation.x = 0;
         }
 
         // Nearby vehicle detection
@@ -1106,7 +1139,7 @@
         }
       }
 
-      // Pedestrians
+      // Pedestrians — wrap around player seamlessly so the endless world always feels alive!
       for (const ped of this.peds) {
         ped.turnTimer -= dt;
         if (ped.turnTimer <= 0) {
@@ -1115,11 +1148,14 @@
         }
         const nx = ped.group.position.x + Math.sin(ped.angle) * ped.speed * dt;
         const nz = ped.group.position.z + Math.cos(ped.angle) * ped.speed * dt;
-        if (Math.hypot(nx, nz) < 88) {
+        if (Math.hypot(nx - pPos.x, nz - pPos.z) < 115) {
           ped.group.position.set(nx, 0.1, nz);
           ped.group.rotation.y = ped.angle;
         } else {
-          ped.angle += Math.PI;
+          const ang = Math.random() * Math.PI * 2;
+          const r = 34 + Math.random() * 38;
+          ped.group.position.set(pPos.x + Math.cos(ang) * r, 0.1, pPos.z + Math.sin(ang) * r);
+          ped.angle = Math.random() * Math.PI * 2;
         }
         const sw = Math.sin(this.elapsed * 6 + ped.speed) * 0.45;
         ped.lLeg.rotation.x = sw;

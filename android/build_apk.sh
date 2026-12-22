@@ -34,8 +34,8 @@ echo "[4/7] Linking resources & assets (aapt2)..."
   --java "$BUILD_DIR/gen" \
   --min-sdk-version 24 \
   --target-sdk-version 35 \
-  --version-code 1 \
-  --version-name "1.0.0" \
+  --version-code 2 \
+  --version-name "1.1.0" \
   "$BUILD_DIR/compiled_res.zip"
 
 echo "[5/7] Compiling Java sources (javac)..."
