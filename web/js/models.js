@@ -23,10 +23,42 @@
     return tex;
   }
 
+  // Shared soft radial contact drop-shadow texture so characters & vehicles feel firmly grounded
+  let _shadowTex = null;
+  function getShadowTex() {
+    if (_shadowTex) return _shadowTex;
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(64, 64, 8, 64, 64, 60);
+    g.addColorStop(0, 'rgba(0,0,0,0.52)');
+    g.addColorStop(0.55, 'rgba(0,0,0,0.22)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+    _shadowTex = new THREE.CanvasTexture(c);
+    return _shadowTex;
+  }
+
+  function makeShadowBlob(radiusX, radiusZ, opacity = 0.52) {
+    const mat = new THREE.MeshBasicMaterial({
+      map: getShadowTex(),
+      transparent: true,
+      opacity,
+      depthWrite: false
+    });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(radiusX * 2, radiusZ * 2), mat);
+    m.rotation.x = -Math.PI / 2;
+    m.position.y = 0.03;
+    return m;
+  }
+
   function createSheruBhai() {
     const root = new THREE.Group();
     const parts = {};
     const tx = window.BOY_TEXTURES || {};
+    root.add(makeShadowBlob(0.72, 0.62, 0.52));
 
     const faceTex = tx.face ? makeDataTex(tx.face, 1, 1) : null;
     const shirtTex = tx.shirt ? makeDataTex(tx.shirt, 1, 1) : null;
@@ -158,7 +190,7 @@
 
     // Crisp wide front chest graphic panel: FULL NEVER GIVE UP visible!
     const teeFront = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.38, 0.48),
+      new THREE.PlaneGeometry(0.36, 0.46),
       shirtGraphicMat
     );
     teeFront.position.set(0, 0.08, 0.236);
@@ -183,17 +215,17 @@
 
     // Flanked cleanly outward so the entire NEVER GIVE UP graphic shines!
     [-1, 1].forEach((side) => {
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.74, 0.3), blazerMat);
-      panel.position.set(side * 0.295, 0.05, 0.1);
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.74, 0.28), blazerMat);
+      panel.position.set(side * 0.318, 0.05, 0.09);
       panel.rotation.y = side * -0.18;
       panel.castShadow = true;
       torso.add(panel);
 
-      // Folded blazer lapel
-      const lapel = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.44, 0.055), blazerMat);
-      lapel.position.set(side * 0.228, 0.21, 0.245);
-      lapel.rotation.z = side * 0.22;
-      lapel.rotation.y = side * 0.28;
+      // Clean outer folded blazer lapel framing the tee without touching lettering
+      const lapel = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.42, 0.048), blazerMat);
+      lapel.position.set(side * 0.268, 0.21, 0.236);
+      lapel.rotation.z = side * -0.1;
+      lapel.rotation.y = side * 0.22;
       torso.add(lapel);
     });
 
@@ -519,6 +551,7 @@
 
   function createWheel(radius, width, rimColor = 0xfacc15) {
     const g = new THREE.Group();
+    g.rotation.order = 'YXZ';
     const tire = new THREE.Mesh(
       new THREE.CylinderGeometry(radius, radius, width, 16),
       matStd(0x18181b, 0.1, 0.88)
@@ -537,20 +570,54 @@
     return g;
   }
 
-  function addCarLights(group, halfW, frontZ, rearZ, y) {
+  let _beamFadeTex = null;
+  function getBeamFadeTex() {
+    if (_beamFadeTex) return _beamFadeTex;
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 128;
+    const ctx = c.getContext('2d');
+    const g = ctx.createLinearGradient(0, 0, 0, 128);
+    g.addColorStop(0.0, 'rgba(255,248,215,0.95)');
+    g.addColorStop(0.45, 'rgba(255,244,195,0.42)');
+    g.addColorStop(1.0, 'rgba(255,244,195,0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 128);
+    _beamFadeTex = new THREE.CanvasTexture(c);
+    return _beamFadeTex;
+  }
+
+  function addCarLights(group, halfW, frontZ, rearZ, y, beamLen = 13) {
     const hlMat = matStd(0xfffbeb, 0.2, 0.1, 0xfef08a, 1.3);
     const tlMat = matStd(0xef4444, 0.2, 0.2, 0xdc2626, 1.1);
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0xfff8dc,
+      map: getBeamFadeTex(),
+      transparent: true,
+      opacity: 0.14,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
     const headlights = [];
+    const headlightBeams = [];
     [-halfW, halfW].forEach((x) => {
       const h = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.09), hlMat);
       h.position.set(x, y, frontZ);
       group.add(h);
       headlights.push(h);
+      // Soft glowing forward volumetric headlight cone fading toward the road ahead
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(1.38, beamLen, 12, 1, true), beamMat);
+      cone.rotation.x = -Math.PI / 2 + 0.09;
+      cone.position.set(x, Math.max(0.28, y - 0.36), frontZ + beamLen * 0.5 + 0.12);
+      cone.visible = false;
+      group.add(cone);
+      headlightBeams.push(cone);
       const t = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.14, 0.09), tlMat);
       t.position.set(x, y, rearZ);
       group.add(t);
     });
-    return { headlights, hlMat, tlMat };
+    return { headlights, headlightBeams, hlMat, tlMat };
   }
 
   const VEHICLE_SPECS = {
@@ -568,7 +635,10 @@
   function createVehicle(type, customColor = null) {
     const group = new THREE.Group();
     const wheels = [];
-    const meta = { rotors: [], lightbar: null, flame: null, bodyTilt: null, lights: null, spec: VEHICLE_SPECS[type] || VEHICLE_SPECS.hypercar };
+    const spec = VEHICLE_SPECS[type] || VEHICLE_SPECS.hypercar;
+    const meta = { rotors: [], lightbar: null, flame: null, bodyTilt: null, lights: null, frontWheels: [], spec };
+    // Soft grounded contact shadow blob beneath every vehicle
+    group.add(makeShadowBlob(spec.halfW * 1.48, spec.halfL * 1.24, type === 'bike' ? 0.42 : 0.56));
 
     const tilt = new THREE.Group();
     group.add(tilt);
@@ -796,7 +866,7 @@
       tilt.add(flame);
       meta.flame = flame;
     } else if (type === 'truck') {
-      const ivoryMat = matStd(0xfffdf6, 0.35, 0.24, 0xfaf3e3, 0.08);
+      const ivoryMat = matStd(0xfffdf6, 0.42, 0.15, 0xfaf3e3, 0.08);
       const chromeMat = matStd(0xe2e8f0, 0.72, 0.16);
       const leatherMat = matStd(0x231c16, 0.15, 0.65);
       const dashAccent = matStd(0x7c2d12, 0.25, 0.5);
@@ -990,39 +1060,80 @@
       dashTrim.position.set(0, 2.14, 1.18);
       cockpit.add(dash, dashTop, dashTrim);
 
-      // Glowing Gauge Cluster CanvasTexture (Speedometer + RPM + SHERU logo)
+      // LIVE Glowing Gauge Cluster CanvasTexture (real KM/H + moving cyan arc + revving RPM + gear!)
       const gCanvas = document.createElement('canvas');
       gCanvas.width = 512;
       gCanvas.height = 160;
       const gCtx = gCanvas.getContext('2d');
-      gCtx.fillStyle = '#0f172a';
-      gCtx.fillRect(0, 0, 512, 160);
-      gCtx.strokeStyle = '#facc15';
-      gCtx.lineWidth = 6;
-      gCtx.strokeRect(6, 6, 500, 148);
-      [120, 392].forEach((cx, idx) => {
+      const gaugeTex = new THREE.CanvasTexture(gCanvas);
+      function drawDashboard(speedKmh, rpmNorm, gear) {
+        gCtx.fillStyle = '#090f1d';
+        gCtx.fillRect(0, 0, 512, 160);
         gCtx.strokeStyle = '#facc15';
         gCtx.lineWidth = 6;
-        gCtx.beginPath();
-        gCtx.arc(cx, 84, 52, Math.PI * 0.75, Math.PI * 2.25);
-        gCtx.stroke();
-        gCtx.strokeStyle = idx === 0 ? '#38bdf8' : '#f97316';
+        gCtx.strokeRect(5, 5, 502, 150);
+
+        const spdFrac = Math.max(0, Math.min(1, speedKmh / 180));
+        const rpmFrac = Math.max(0.08, Math.min(1, rpmNorm));
+
+        // Left: Live Speedometer dial
+        gCtx.strokeStyle = '#334155';
         gCtx.lineWidth = 7;
         gCtx.beginPath();
-        gCtx.arc(cx, 84, 42, Math.PI * 0.8, Math.PI * (idx === 0 ? 1.55 : 1.75));
+        gCtx.arc(114, 84, 54, Math.PI * 0.75, Math.PI * 2.25);
         gCtx.stroke();
-        gCtx.fillStyle = '#fef08a';
-        gCtx.font = 'bold 20px system-ui, sans-serif';
+        gCtx.strokeStyle = '#38bdf8';
+        gCtx.lineWidth = 8;
+        gCtx.beginPath();
+        gCtx.arc(114, 84, 54, Math.PI * 0.75, Math.PI * (0.75 + spdFrac * 1.5));
+        gCtx.stroke();
+        gCtx.fillStyle = '#ffffff';
+        gCtx.font = '900 32px system-ui, sans-serif';
         gCtx.textAlign = 'center';
-        gCtx.fillText(idx === 0 ? 'KM/H' : 'RPM', cx, 114);
-      });
-      gCtx.fillStyle = '#facc15';
-      gCtx.font = '900 28px system-ui, sans-serif';
-      gCtx.fillText('SHERU', 256, 76);
-      gCtx.fillStyle = '#e0f2fe';
-      gCtx.font = '700 20px system-ui, sans-serif';
-      gCtx.fillText('ROYAL V8', 256, 110);
-      const gaugeTex = new THREE.CanvasTexture(gCanvas);
+        gCtx.fillText(String(speedKmh), 114, 88);
+        gCtx.fillStyle = '#fef08a';
+        gCtx.font = 'bold 16px system-ui, sans-serif';
+        gCtx.fillText('KM/H', 114, 114);
+
+        // Right: Live RPM dial
+        gCtx.strokeStyle = '#334155';
+        gCtx.lineWidth = 7;
+        gCtx.beginPath();
+        gCtx.arc(398, 84, 54, Math.PI * 0.75, Math.PI * 2.25);
+        gCtx.stroke();
+        gCtx.strokeStyle = rpmFrac > 0.8 ? '#ef4444' : '#f97316';
+        gCtx.lineWidth = 8;
+        gCtx.beginPath();
+        gCtx.arc(398, 84, 54, Math.PI * 0.75, Math.PI * (0.75 + rpmFrac * 1.5));
+        gCtx.stroke();
+        gCtx.fillStyle = '#fed7aa';
+        gCtx.font = '900 26px system-ui, sans-serif';
+        gCtx.fillText((rpmFrac * 7).toFixed(1), 398, 88);
+        gCtx.fillStyle = '#fef08a';
+        gCtx.font = 'bold 16px system-ui, sans-serif';
+        gCtx.fillText('RPM x1k', 398, 114);
+
+        // Center: Brand + Live Gear Badge
+        gCtx.fillStyle = '#facc15';
+        gCtx.font = '900 26px system-ui, sans-serif';
+        gCtx.fillText('SHERU', 256, 54);
+        gCtx.fillStyle = '#e0f2fe';
+        gCtx.font = '700 18px system-ui, sans-serif';
+        gCtx.fillText('ROYAL V8', 256, 80);
+        gCtx.fillStyle = '#1e293b';
+        gCtx.fillRect(222, 92, 68, 38);
+        gCtx.strokeStyle = '#facc15';
+        gCtx.lineWidth = 2;
+        gCtx.strokeRect(222, 92, 68, 38);
+        gCtx.fillStyle = gear === 'R' ? '#f87171' : gear === 'P' ? '#94a3b8' : '#4ade80';
+        gCtx.font = '900 24px system-ui, sans-serif';
+        gCtx.fillText(gear, 256, 120);
+
+        gaugeTex.needsUpdate = true;
+      }
+      drawDashboard(0, 0.14, 'P');
+      meta.updateDashboard = drawDashboard;
+
       const gaugePlane = new THREE.Mesh(
         new THREE.PlaneGeometry(0.92, 0.28),
         new THREE.MeshBasicMaterial({ map: gaugeTex })
@@ -1086,9 +1197,9 @@
 
       cockpit.add(steeringWheel);
       meta.steeringWheel = steeringWheel;
-      // Camera anchor framed to show full steering wheel, lion paws, SHERU ROYAL V8 gauges, hood & mirrors!
-      meta.cockpitAnchor = new THREE.Vector3(0, 2.64, 0.08);
-      meta.cockpitLook = new THREE.Vector3(0, 1.98, 4.9);
+      // Camera anchor framed to show full steering wheel, boy hands/cuffs, live gauges, hood & mirrors!
+      meta.cockpitAnchor = new THREE.Vector3(0, 2.65, 0.02);
+      meta.cockpitLook = new THREE.Vector3(0, 1.92, 4.9);
     } else if (type === 'police') {
       const whiteMat = matStd(0xf8fafc, 0.5, 0.28);
       const navyMat = matStd(0x1e3a8a, 0.55, 0.26);
@@ -1162,6 +1273,8 @@
     }
 
     meta.wheels = wheels;
+    if (wheels.length >= 4) meta.frontWheels = [wheels[0], wheels[1]];
+    else if (type === 'bike' && wheels.length >= 1) meta.frontWheels = [wheels[0]];
     return { group, meta };
   }
 

@@ -33,32 +33,75 @@
       this.renderer.setSize(window.innerWidth, window.innerHeight);
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      if (THREE.ACESFilmicToneMapping) {
+        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        this.renderer.toneMappingExposure = 1.06;
+      }
       if (THREE.sRGBEncoding) this.renderer.outputEncoding = THREE.sRGBEncoding;
 
       this.scene = new THREE.Scene();
-      this.scene.background = new THREE.Color(0x62b6f5);
-      this.scene.fog = new THREE.Fog(0x8cd0fb, 95, 320);
+      this.scene.background = new THREE.Color(0x5bb2f5);
+      this.scene.fog = new THREE.Fog(0xb6dcff, 120, 420);
 
-      this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.3, 520);
+      // Procedural Sky-to-Ground Environment Map for realistic PBR reflections on cars, glass, gold & chrome!
+      try {
+        if (THREE.PMREMGenerator) {
+          const envScene = new THREE.Scene();
+          const envGeo = new THREE.SphereGeometry(20, 24, 16);
+          const envCanvas = document.createElement('canvas');
+          envCanvas.width = 64;
+          envCanvas.height = 128;
+          const eCtx = envCanvas.getContext('2d');
+          const eg = eCtx.createLinearGradient(0, 0, 0, 128);
+          eg.addColorStop(0.0, '#1e6bd6');
+          eg.addColorStop(0.38, '#7cc4fa');
+          eg.addColorStop(0.5, '#fef6e4');
+          eg.addColorStop(0.58, '#8fa37c');
+          eg.addColorStop(1.0, '#2e382e');
+          eCtx.fillStyle = eg;
+          eCtx.fillRect(0, 0, 64, 128);
+          // Bright sun glint spot
+          const sg = eCtx.createRadialGradient(18, 28, 1, 18, 28, 14);
+          sg.addColorStop(0, '#ffffff');
+          sg.addColorStop(1, 'rgba(255,248,220,0)');
+          eCtx.fillStyle = sg;
+          eCtx.fillRect(0, 0, 64, 128);
+          const envTex = new THREE.CanvasTexture(envCanvas);
+          envTex.encoding = THREE.sRGBEncoding || THREE.LinearSRGBColorSpace;
+          const envSphere = new THREE.Mesh(
+            envGeo,
+            new THREE.MeshBasicMaterial({ map: envTex, side: THREE.BackSide })
+          );
+          envScene.add(envSphere);
+          const pmrem = new THREE.PMREMGenerator(this.renderer);
+          pmrem.compileEquirectangularShader && pmrem.compileCubemapShader();
+          this.scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+          pmrem.dispose();
+        }
+      } catch (_) {}
 
-      // Lighting
-      this.hemiLight = new THREE.HemisphereLight(0xffffff, 0x86efac, 1.15);
+      this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.25, 620);
+
+      // Realistic Three-Point Outdoor Lighting (Sun + Sky Hemisphere + Subtle Cool Bounce Fill)
+      this.hemiLight = new THREE.HemisphereLight(0xeef6ff, 0x5c7c46, 1.05);
       this.scene.add(this.hemiLight);
-      this.sunLight = new THREE.DirectionalLight(0xfffbeb, 1.55);
+      this.sunLight = new THREE.DirectionalLight(0xfff5dc, 1.65);
       this.sunLight.position.set(50, 110, -45);
       this.sunLight.castShadow = true;
-      this.sunLight.shadow.mapSize.set(1024, 1024);
+      this.sunLight.shadow.mapSize.set(2048, 2048);
+      this.sunLight.shadow.bias = -0.0005;
+      this.sunLight.shadow.normalBias = 0.03;
       this.sunLight.shadow.camera.near = 20;
-      this.sunLight.shadow.camera.far = 260;
-      const d = 100;
+      this.sunLight.shadow.camera.far = 280;
+      const d = 105;
       this.sunLight.shadow.camera.left = -d;
       this.sunLight.shadow.camera.right = d;
       this.sunLight.shadow.camera.top = d;
       this.sunLight.shadow.camera.bottom = -d;
       this.scene.add(this.sunLight);
       this.scene.add(this.sunLight.target);
-      const fillLight = new THREE.DirectionalLight(0xe0f2fe, 0.55);
-      fillLight.position.set(-40, 40, 80);
+      const fillLight = new THREE.DirectionalLight(0xcbe7ff, 0.45);
+      fillLight.position.set(-45, 35, 85);
       this.scene.add(fillLight);
 
       this.world = window.SheruWorld.buildWorld(this.scene);
@@ -145,11 +188,16 @@
       this.wantedTimer = 0;
       this.police = [];
 
-      // Projectiles, Explosions & Summon Beams
+      // Projectiles, Explosions, Exhaust Smoke & Summon Beams
       this.projectiles = [];
       this.particles = [];
+      this.smoke = [];
       this.beams = [];
       this.shake = 0;
+      this.lastDashAt = 0;
+      this.lastSmokeAt = 0;
+      this.prevVehSpeed = 0;
+      this.targetFov = 60;
 
       // Camera control
       this.camYaw = Math.PI;
@@ -845,7 +893,8 @@
       }
       const spdEl = document.getElementById('hud-speed');
       if (spdEl) {
-        if (this.activeVehicle) {
+        const hideForCockpit = this.activeVehicle && this.cockpitView && this.activeVehicle.type === 'truck';
+        if (this.activeVehicle && !hideForCockpit) {
           spdEl.classList.remove('hidden');
           const kmh = Math.round(Math.abs(this.activeVehicle.speed) * 3.8);
           spdEl.textContent = `${kmh} KM/H`;
@@ -960,6 +1009,18 @@
       } else {
         this.activeWeather = this.weatherMode;
       }
+      const beamsOn = ['sunset', 'night', 'rain', 'cloudy'].includes(this.activeWeather);
+      const beamOp = this.activeWeather === 'night' ? 0.14 : this.activeWeather === 'rain' ? 0.11 : 0.08;
+      const syncLights = (m) => {
+        if (!m || !m.lights || !m.lights.headlightBeams) return;
+        for (const b of m.lights.headlightBeams) {
+          b.visible = beamsOn;
+          if (beamsOn) b.material.opacity = beamOp;
+        }
+      };
+      for (const v of this.vehicles) syncLights(v.meta);
+      for (const tc of this.traffic) syncLights(tc.meta);
+      for (const p of this.police) syncLights(p.meta);
     }
 
     _updatePlayerOrVehicle(dt) {
@@ -1048,16 +1109,54 @@
             v.meta.flame.visible = boost;
             if (boost) v.meta.flame.scale.set(1, 0.8 + Math.random() * 0.6, 1);
           }
-          // Animate 3D Steering Wheel & Sheru Bhai's paws (+angle = clockwise right turn from driver seat!)
+          // Animate 3D Steering Wheel & front wheels (+angle = clockwise right turn from driver seat!)
           this.steerAngle += (inRight * 1.15 - this.steerAngle) * Math.min(1, dt * 10);
           if (v.meta.steeringWheel) {
             v.meta.steeringWheel.rotation.z = this.steerAngle;
           }
+          if (v.meta.frontWheels && v.meta.frontWheels.length) {
+            const wSteer = -this.steerAngle * 0.36;
+            v.meta.frontWheels.forEach((fw) => { fw.rotation.y = wSteer; });
+          }
+          // Live animated Royal Truck digital/analog gauge cluster
+          if (v.meta.updateDashboard && this.elapsed - this.lastDashAt > 0.06) {
+            this.lastDashAt = this.elapsed;
+            const kmh = Math.round(Math.abs(v.speed) * 3.8);
+            const gear = v.speed < -0.5 ? 'R' : kmh < 2 ? 'P' : 'D' + Math.min(6, Math.max(1, Math.ceil(kmh / 26)));
+            const rpmNorm = v.speed === 0 ? 0.14 : Math.min(1, 0.22 + ((kmh % 28) / 28) * 0.65 + (boost ? 0.18 : 0));
+            v.meta.updateDashboard(kmh, rpmNorm, gear);
+          }
+          // Suspension squat on acceleration / dive on braking + cornering body roll
+          const accelDelta = Math.max(-1, Math.min(1, (v.speed - this.prevVehSpeed) / Math.max(0.01, dt) / 26));
+          this.prevVehSpeed = v.speed;
+          const targetPitch = -accelDelta * (v.type === 'truck' ? 0.032 : 0.045);
+          v.meta.bodyTilt.rotation.x += (targetPitch - v.meta.bodyTilt.rotation.x) * Math.min(1, dt * 7);
           if (v.type === 'bike') {
             v.meta.bodyTilt.rotation.z += (-inRight * Math.min(1, Math.abs(v.speed) / 20) * 0.38 - v.meta.bodyTilt.rotation.z) * Math.min(1, dt * 8);
           } else {
             v.meta.bodyTilt.rotation.z += (-inRight * Math.min(1, Math.abs(v.speed) / 30) * 0.08 - v.meta.bodyTilt.rotation.z) * Math.min(1, dt * 8);
           }
+          // Pooled tire dust & Royal Truck exhaust stack smoke puffs
+          if (this.smoke.length < 36 && this.elapsed - this.lastSmokeAt > (v.type === 'truck' ? 0.14 : 0.18)) {
+            if (v.type === 'truck' && Math.abs(inForward) > 0.05) {
+              this.lastSmokeAt = this.elapsed;
+              const yaw = v.group.rotation.y;
+              const side = Math.random() > 0.5 ? 1.44 : -1.44;
+              const ex = v.group.position.x + Math.cos(yaw) * side - Math.sin(yaw) * 0.45;
+              const ez = v.group.position.z - Math.sin(yaw) * side - Math.cos(yaw) * 0.45;
+              this._spawnSmoke(ex, v.group.position.y + 4.12, ez, 0x374151, 0.24, 2.2);
+            } else if (v.grounded && Math.abs(v.speed) > (boost ? 10 : 20)) {
+              this.lastSmokeAt = this.elapsed;
+              const yaw = v.group.rotation.y;
+              const back = v.spec.halfL * 0.78;
+              const side = (Math.random() - 0.5) * v.spec.halfW * 1.4;
+              const dx = v.group.position.x - Math.sin(yaw) * back + Math.cos(yaw) * side;
+              const dz = v.group.position.z - Math.cos(yaw) * back - Math.sin(yaw) * side;
+              this._spawnSmoke(dx, v.group.position.y + 0.28, dz, boost ? 0xfef08a : 0xd6d3d1, boost ? 0.26 : 0.22, 1.3);
+            }
+          }
+          // Dynamic FOV speed warp (60 -> 68 deg)
+          this.targetFov = 60 + Math.min(8.5, (Math.abs(v.speed) / sp.maxSpeed) * (boost ? 8.5 : 5.5));
         }
 
         // Gentle auto-follow camera behind moving vehicle when user isn't dragging
@@ -1068,6 +1167,8 @@
           this.camYaw += diff * Math.min(1, dt * 2.8);
         }
       } else {
+        this.prevVehSpeed = 0;
+        this.targetFov = 60;
         // On-foot Sheru Bhai movement relative to camera yaw
         const fwdX = Math.sin(this.camYaw);
         const fwdZ = Math.cos(this.camYaw);
@@ -1103,16 +1204,17 @@
           this.playerGrounded = true;
         }
 
-        // Limb, tail, breathing & head animation
+        // Limb, tail, natural breathing & subtle walking head-bob
         const p = this.sheru.parts;
         const swing = mag > 0.08 ? Math.sin(this.walkCycle) * (sprint ? 0.75 : 0.48) : 0;
+        const walkBob = mag > 0.08 ? Math.abs(Math.sin(this.walkCycle)) * (sprint ? 0.065 : 0.036) : 0;
         p.leftLeg.rotation.x = swing;
         p.rightLeg.rotation.x = -swing;
         p.leftArm.rotation.x = -swing * 0.7;
         p.rightArm.rotation.x = this.shootCooldown > 0 ? -1.45 : swing * 0.55 - 0.15;
         p.tail.rotation.y = Math.sin(this.elapsed * 3.5) * 0.35;
-        p.torso.position.y = 1.3 + Math.sin(this.elapsed * 2.6) * 0.015;
-        p.head.rotation.y = mag > 0.08 ? 0 : Math.sin(this.elapsed * 1.4) * 0.12;
+        p.torso.position.y = 1.3 + Math.sin(this.elapsed * 2.6) * 0.015 + walkBob;
+        p.head.rotation.y = mag > 0.08 ? Math.sin(this.walkCycle) * 0.04 : Math.sin(this.elapsed * 1.4) * 0.12;
         if (this.roarAnim > 0) {
           this.roarAnim -= dt;
           p.head.scale.setScalar(1 + Math.sin(this.roarAnim * 12) * 0.09);
@@ -1256,6 +1358,21 @@
       });
     }
 
+    _spawnSmoke(x, y, z, colorHex = 0xd6d3d1, radius = 0.22, rise = 1.6) {
+      const m = new THREE.Mesh(
+        new THREE.SphereGeometry(radius, 6, 5),
+        new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.42, depthWrite: false })
+      );
+      m.position.set(x, y, z);
+      this.scene.add(m);
+      this.smoke.push({
+        mesh: m,
+        vel: new THREE.Vector3((Math.random() - 0.5) * 1.1, rise + Math.random() * 0.8, (Math.random() - 0.5) * 1.1),
+        life: 0.72,
+        maxLife: 0.72
+      });
+    }
+
     _updateProjectilesAndFX(dt) {
       for (let i = this.projectiles.length - 1; i >= 0; i--) {
         const pr = this.projectiles[i];
@@ -1298,6 +1415,21 @@
         if (p.life <= 0) {
           this.scene.remove(p.mesh);
           this.particles.splice(i, 1);
+        }
+      }
+
+      for (let i = this.smoke.length - 1; i >= 0; i--) {
+        const s = this.smoke[i];
+        s.life -= dt;
+        const frac = Math.max(0, s.life / s.maxLife);
+        s.mesh.position.addScaledVector(s.vel, dt);
+        s.mesh.scale.setScalar(1 + (1 - frac) * 2.4);
+        s.mesh.material.opacity = frac * 0.42;
+        if (s.life <= 0) {
+          this.scene.remove(s.mesh);
+          s.mesh.geometry.dispose();
+          s.mesh.material.dispose();
+          this.smoke.splice(i, 1);
         }
       }
 
@@ -1349,6 +1481,10 @@
     }
 
     _updateCamera(dt) {
+      if (Math.abs(this.camera.fov - this.targetFov) > 0.08) {
+        this.camera.fov += (this.targetFov - this.camera.fov) * Math.min(1, dt * 6);
+        this.camera.updateProjectionMatrix();
+      }
       if (!this.started) {
         // Glamorous orbiting showcase facing Sheru Bhai's front side behind Start screen
         this.titleOrbit += dt * 0.24;
@@ -1382,6 +1518,11 @@
           lookW = look.applyMatrix4(v.meta.bodyTilt.matrixWorld);
         }
         this.camera.position.copy(camW);
+        // Subtle Royal Truck diesel engine idle & road speed micro-vibration
+        if (v.type === 'truck') {
+          const vib = 0.004 + Math.min(0.012, Math.abs(v.speed) * 0.00035);
+          this.camera.position.y += Math.sin(this.elapsed * 34) * vib;
+        }
         if (this.shake > 0) {
           this.shake = Math.max(0, this.shake - dt * 2.2);
           this.camera.position.x += (Math.random() - 0.5) * this.shake * 0.4;
