@@ -63,12 +63,12 @@
 
       this.world = window.SheruWorld.buildWorld(this.scene);
 
-      // Player (Sheru Bhai)
+      // Player (Original 3D Boy Character)
       this.style = {
-        suit: 'royal_gold',
-        specs: 'gold_aviators',
-        hat: 'gold_crown',
-        weapon: 'gold_blaster',
+        suit: 'original',
+        specs: 'none',
+        hat: 'none',
+        weapon: 'none',
         weaponColor: 0xfacc15
       };
       this.sheru = window.SheruModels.createSheruBhai();
@@ -684,19 +684,22 @@
         body.innerHTML = `
           <div class="sec-label">Eyewear</div>
           <div class="chip-row">
+            ${chip('Original (None)', this.style.specs === 'none', 's:none')}
             ${chip('Gold Aviators', this.style.specs === 'gold_aviators', 's:gold_aviators')}
             ${chip('Black Shades', this.style.specs === 'black_shades', 's:black_shades')}
             ${chip('Diamond Specs', this.style.specs === 'diamond_specs', 's:diamond_specs')}
           </div>
           <div class="sec-label">Headwear</div>
           <div class="chip-row">
+            ${chip('Original Hair', this.style.hat === 'none', 'h:none')}
             ${chip('Gold Crown', this.style.hat === 'gold_crown', 'h:gold_crown')}
             ${chip('Diamond Crown', this.style.hat === 'diamond_crown', 'h:diamond_crown')}
             ${chip('Black Cap', this.style.hat === 'black_cap', 'h:black_cap')}
             ${chip('White Cap', this.style.hat === 'white_cap', 'h:white_cap')}
           </div>
-          <div class="sec-label">Suit Edition</div>
+          <div class="sec-label">Outfit Edition</div>
           <div class="chip-row">
+            ${chip('Original Look', this.style.suit === 'original', 'u:original')}
             ${chip('White & Gold', this.style.suit === 'royal_gold', 'u:royal_gold')}
             ${chip('Crimson Boss', this.style.suit === 'crimson', 'u:crimson')}
             ${chip('Ice Diamond', this.style.suit === 'diamond', 'u:diamond')}
@@ -718,6 +721,7 @@
         body.innerHTML = `
           <div class="sec-label">Select Blaster</div>
           <div class="chip-row">
+            <button class="chip-btn ${this.style.weapon === 'none' ? 'active' : ''}" data-w="none">None (Clean)</button>
             <button class="chip-btn ${this.style.weapon === 'gold_blaster' ? 'active' : ''}" data-w="gold_blaster">Gold Blaster</button>
             <button class="chip-btn ${this.style.weapon === 'diamond_beam' ? 'active' : ''}" data-w="diamond_beam">Diamond Beam</button>
             <button class="chip-btn ${this.style.weapon === 'royal_bazooka' ? 'active' : ''}" data-w="royal_bazooka">Royal Bazooka</button>
@@ -1107,7 +1111,7 @@
         p.leftArm.rotation.x = -swing * 0.7;
         p.rightArm.rotation.x = this.shootCooldown > 0 ? -1.45 : swing * 0.55 - 0.15;
         p.tail.rotation.y = Math.sin(this.elapsed * 3.5) * 0.35;
-        p.torso.position.y = 1.44 + Math.sin(this.elapsed * 2.6) * 0.018;
+        p.torso.position.y = 1.3 + Math.sin(this.elapsed * 2.6) * 0.015;
         p.head.rotation.y = mag > 0.08 ? 0 : Math.sin(this.elapsed * 1.4) * 0.12;
         if (this.roarAnim > 0) {
           this.roarAnim -= dt;
